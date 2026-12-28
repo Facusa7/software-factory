@@ -1,0 +1,69 @@
+name: Run the factory agents
+description: Runs a factory skill with Claude Code and uploads the commits and report it leaves.
+inputs:
+  mode: { required: true, description: plan or build }
+  branch: { required: true, description: Branch name to work on }
+  start: { required: true, description: Commit that is checked out }
+  minutes: { required: true, description: Time limit for Claude }
+  claude-version: { required: true, description: Claude Code version }
+  model: { required: false, description: Model name, default: "" }
+  max-budget-usd: { required: false, description: Estimated cost limit, default: "" }
+  github-token: { required: true, description: Read-only token used to fetch the issue }
+  claude-code-oauth-token: { required: false, description: Claude subscription token, default: "" }
+  anthropic-api-key: { required: false, description: Claude API key, default: "" }
+runs:
+  using: composite
+  steps:
+    # A build works from the approved plan alone.
+    - name: Fetch the issue
+      if: inputs.mode == 'plan'
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/fetch-issue.sh"
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        ISSUE: ${{ github.event.issue.number }}
+        OUT: ${{ runner.temp }}/factory
+
+    - name: Install Claude Code
+      shell: bash
+      run: npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund "@anthropic-ai/claude-code@$VERSION"
+      env:
+        VERSION: ${{ inputs.claude-version }}
+
+    - name: Run Claude
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/run-agent.sh"
+      env:
+        MODE: ${{ inputs.mode }}
+        BRANCH: ${{ inputs.branch }}
+        START: ${{ inputs.start }}
+        MINUTES: ${{ inputs.minutes }}
+        MODEL: ${{ inputs.model }}
+        MAX_BUDGET_USD: ${{ inputs.max-budget-usd }}
+        ISSUE: ${{ github.event.issue.number }}
+        OUT: ${{ runner.temp }}/factory
+        CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: factory-result
+        overwrite: true
+        path: |
+          ${{ runner.temp }}/factory/status
+          ${{ runner.temp }}/factory/title
+          ${{ runner.temp }}/factory/comment.md
+          ${{ runner.temp }}/factory/factory.bundle
+        retention-days: 14
+
+    # What the agents did, for finding out why a run went wrong.
+    - uses: actions/upload-artifact@v7
+      with:
+        name: factory-transcript
+        overwrite: true
+        path: |
+          ${{ runner.temp }}/factory/transcript.jsonl
+          ${{ runner.temp }}/factory/errors.log
+        retention-days: 14

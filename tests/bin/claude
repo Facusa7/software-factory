@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for Claude. Like the real one, runs commands through Bash: $FAKE_WORK inside the checkout.
+printf '%s\n' "$@" >"$FAKE/claude.args"
+env >"$FAKE/claude.env"
+bash -c "env" >"$FAKE/command.env"
+exec bash -c "$FAKE_WORK"
