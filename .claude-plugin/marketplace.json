@@ -1,0 +1,12 @@
+{
+  "name": "software-factory",
+  "description": "Agents and skills that take software from idea to reviewed, tested commits",
+  "owner": { "name": "Facusa7" },
+  "plugins": [
+    {
+      "name": "software-factory",
+      "source": "./plugins/software-factory",
+      "description": "Lifecycle agents plus the build-app and build-feature skills"
+    }
+  ]
+}
