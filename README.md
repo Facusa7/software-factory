@@ -30,7 +30,47 @@ To try a local copy without installing it:
 claude --plugin-dir ./plugins/software-factory
 ```
 
+## Run it from GitHub
+
+An issue becomes a plan, and an approved plan becomes a pull request:
+
+1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan, and commits the full spec and design to the branch `factory/issue-<number>`.
+2. Comment `/revise` with what to change, or `/approve` to build it.
+3. The factory builds, tests and reviews the change, opens a pull request, and starts the repository's CI on it. You merge it.
+
+If a build cannot finish, it says why and keeps its work on the branch. `/approve` continues from there.
+
+Work on an issue always continues from its branch. To start over from the current default branch, for example after merging, delete `factory/issue-<number>` first.
+
+### Set up a repository
+
+1. In this repository, open Settings > Actions > General > Access, and allow access from repositories you own.
+2. In the other repository, under Settings > Actions > General > Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests". Without it, the factory gives you a link to open the pull request yourself.
+3. Add one Actions secret there: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses your subscription) or `ANTHROPIC_API_KEY`. If both exist, the API key is used.
+4. Create the label `factory`.
+5. Add these files to its default branch:
+   - `.github/workflows/factory.yml`, which calls [the workflow here](.github/workflows/factory.yml). job-tracker has an example.
+   - `.github/actions/factory-setup/action.yml`, which installs what the build and tests need.
+   - A CI workflow with a `workflow_dispatch` trigger, named `ci.yml` or passed as `ci-workflow`.
+
+The time limits, model, Claude Code version and cost limit are inputs of the workflow.
+
+### What protects the repository
+
+- Only people with write access can start a run, and only their comments reach the planning agents. The text of the issue itself always does, so read an issue someone else wrote before you label it. Builds see only the approved plan.
+- The agents run in a job that cannot write to GitHub. A second job, which runs no agent and none of their code, checks the commits and pushes them.
+- A plan can only change `docs`. A build cannot change the approved plan, `.github`, `.claude` or `.mcp.json`.
+- An approval only counts for the spec and design that the last plan comment linked to.
+- The factory never merges.
+
+**What it does not protect:** commands that run during a plan or build, including code from packages, could find the Claude credential if they looked for it. So can anyone with write access, by adding a workflow of their own. Claude Code can isolate commands completely, but that blocks Docker, which integration tests need. Use a credential you can revoke, and for an API key, set a spending limit.
+
+### Tests
+
+`tests/run.sh` checks the scripts with stand-ins for GitHub and Claude. It needs Linux, git and jq.
+
 ## Not built yet
 
-- Running from GitHub. The skills wait for approval at three gates, which an unattended run cannot do. The work needs splitting into a planning run and a building run.
 - A proof script that checks new tests fail on the old code and pass on the new code.
+- Fixing a pull request when its CI fails or a reviewer asks for changes.
+- Issue triage, automatic reviews of other pull requests, and a weekly summary.

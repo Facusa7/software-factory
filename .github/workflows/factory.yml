@@ -1,0 +1,116 @@
+# Turns a GitHub issue into a plan and, once a person approves the plan, into a pull request.
+# Another repository calls this workflow; see "Run it from GitHub" in the README.
+name: Factory
+
+on:
+  workflow_call:
+    inputs:
+      ci-workflow:
+        description: Workflow in the calling repository that builds and tests a branch. It needs a workflow_dispatch trigger.
+        type: string
+        default: ci.yml
+      claude-version:
+        type: string
+        default: 2.1.352
+      model:
+        description: Model for Claude. Empty uses the default for the account.
+        type: string
+        default: ""
+      plan-minutes:
+        type: number
+        default: 30
+      build-minutes:
+        description: At most 180, because the job around it stops at 210.
+        type: number
+        default: 120
+      max-budget-usd:
+        description: Stops a run at this estimated cost. Empty means no limit.
+        type: string
+        default: ""
+    secrets:
+      claude-code-oauth-token:
+        required: false
+      anthropic-api-key:
+        required: false
+
+permissions: {}
+
+jobs:
+  # Decides what was asked for, and whether this person may ask for it.
+  route:
+    name: Check the request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      branch: ${{ steps.route.outputs.branch }}
+      start: ${{ steps.route.outputs.start }}
+    steps:
+      - id: route
+        uses: Facusa7/software-factory/actions/route@main
+        with:
+          github-token: ${{ github.token }}
+          has-credentials: ${{ secrets.claude-code-oauth-token != '' || secrets.anthropic-api-key != '' }}
+
+  # Runs Claude. It can read the repository but not change anything on GitHub.
+  agent:
+    name: Run the agents
+    needs: route
+    if: needs.route.outputs.mode != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.start }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Written by the calling repository: installs what its build and tests need.
+      - name: Set up the project
+        if: needs.route.outputs.mode == 'build'
+        uses: ./.github/actions/factory-setup
+
+      - uses: Facusa7/software-factory/actions/run-agent@main
+        with:
+          mode: ${{ needs.route.outputs.mode }}
+          branch: ${{ needs.route.outputs.branch }}
+          start: ${{ needs.route.outputs.start }}
+          minutes: ${{ needs.route.outputs.mode == 'build' && inputs.build-minutes || inputs.plan-minutes }}
+          claude-version: ${{ inputs.claude-version }}
+          model: ${{ inputs.model }}
+          max-budget-usd: ${{ inputs.max-budget-usd }}
+          github-token: ${{ github.token }}
+          claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
+          anthropic-api-key: ${{ secrets.anthropic-api-key }}
+
+  # Checks what the agents produced and puts it on GitHub. It never runs their code.
+  publish:
+    name: Publish the result
+    needs: [route, agent]
+    if: always() && needs.route.outputs.mode != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: Facusa7/software-factory/actions/publish@main
+        with:
+          mode: ${{ needs.route.outputs.mode }}
+          branch: ${{ needs.route.outputs.branch }}
+          start: ${{ needs.route.outputs.start }}
+          ci-workflow: ${{ inputs.ci-workflow }}
+          github-token: ${{ github.token }}

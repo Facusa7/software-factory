@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stands in for GitHub. Reads canned answers from $FAKE and records what the scripts send.
+set -euo pipefail
+filter=. body='' args=("$@")
+for ((i = 0; i < $#; i++)); do
+  case "${args[i]}" in
+    --jq) filter=${args[i + 1]} ;;
+    --body) body=${args[i + 1]} ;;
+    --body-file) body=$(cat "${args[i + 1]}") ;;
+  esac
+done
+case "$1 $2" in
+  "issue comment") printf '%s\n' "$body" >>"$FAKE/comments.sent" ;;
+  "pr list") echo "${FAKE_PR:-[]}" | jq -r "$filter" ;;
+  "pr create") [ -z "${FAKE_NO_PR:-}" ] || exit 1; printf '%s\n' "$*" "$body" >"$FAKE/pr.sent"; echo https://example.test/pull/9 ;;
+  "workflow run") [ -z "${FAKE_NO_CI:-}" ] || exit 1; echo "$*" >"$FAKE/ci.sent" ;;
+  api*)
+    case "$*" in
+      *collaborators/stranger/*) echo '{"permission":"read"}' ;;
+      *collaborators*) echo "{\"permission\":\"$FAKE_PERMISSION\"}" ;;
+      *matching-refs*) cat "$FAKE/refs.json" ;;
+      *comments*) cat "$FAKE/comments.json" ;;
+      *contents*"ref=${FAKE_CHANGED:-none}"*) echo '{"sha":"changed"}' ;;
+      *contents*) echo '{"sha":"same"}' ;;
+    esac | jq -r "$filter" ;;
+  *) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac

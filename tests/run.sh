@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Tests the action scripts with real git repositories and stand-ins for GitHub and Claude.
+# Needs Linux, git and jq.
+set -uo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+export PATH="$root/tests/bin:$PATH" GIT_CONFIG_GLOBAL=/dev/null
+passed=0 failures=0
+
+check() { # description, command...
+  local what=$1; shift
+  if "$@"; then passed=$((passed + 1)); else failures=$((failures + 1)); echo "FAILED: $name: $what"; fi
+}
+has() { grep -qF -- "$2" "$1" 2>/dev/null; }
+lacks() { ! has "$@"; }
+is() { [ "$1" = "$2" ]; }
+remote_tip() { git -C "$work/remote.git" rev-parse --verify --quiet "refs/heads/$1"; }
+
+begin() { # test name: fresh remote and clone, default settings
+  name=$1
+  work=$(mktemp -d)
+  export FAKE="$work/fake" OUT="$work/out" GITHUB_OUTPUT="$work/output"
+  mkdir -p "$FAKE" "$OUT"; : >"$GITHUB_OUTPUT"; : >"$FAKE/comments.sent"
+  git init --quiet --bare -b main "$work/remote.git"
+  git clone --quiet "$work/remote.git" "$work/repo" 2>/dev/null
+  cd "$work/repo" || exit 1
+  git config user.name t; git config user.email t@example.test
+  mkdir -p docs .github; echo code >code.txt; echo ci >.github/ci.yml
+  git add . && git commit --quiet -m start && git push --quiet origin HEAD:main
+  export START; START=$(git rev-parse HEAD)
+  export REPO=o/r ISSUE=7 DEFAULT_BRANCH=main PERSON=ana RUN_URL=https://run REPO_URL=https://repo
+  export HAS_CREDENTIALS=true COMMENT_BODY='' COMMENT_AT='' FAKE_PERMISSION=admin
+  export BRANCH=factory/issue-7 MODE=plan MINUTES=1 MODEL='' MAX_BUDGET_USD='' CI_WORKFLOW=ci.yml ISSUE_TITLE='Issue title'
+  export CLAUDE="$root/tests/bin/claude" CLAUDE_CODE_OAUTH_TOKEN=tok ANTHROPIC_API_KEY=''
+  unset FAKE_PR FAKE_NO_PR FAKE_NO_CI
+  echo '[{"ref":"refs/heads/main","object":{"sha":"mainsha"}}]' >"$FAKE/refs.json"
+  echo '[]' >"$FAKE/comments.json"
+  export GITHUB_EVENT_PATH="$FAKE/event.json"
+  echo '{"issue":{"title":"T","body":"Do it <!-- secretly -->"}}' >"$GITHUB_EVENT_PATH"
+}
+route() { bash "$root/actions/route/route.sh" >"$work/log" 2>&1; }
+agent() { bash "$root/actions/run-agent/run-agent.sh" >"$work/log" 2>&1; }
+publish() { ( cd "$work" && git clone --quiet remote.git pub && cd pub && bash "$root/actions/publish/publish.sh" ) >"$work/log" 2>&1; }
+planned() { # the branch and the plan comment exist
+  echo '[{"ref":"refs/heads/factory/issue-7","object":{"sha":"plansha"}},{"ref":"refs/heads/factory/issue-77","object":{"sha":"othersha"}}]' >"$FAKE/refs.json"
+  echo '[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-02T00:00:00Z","body":"x <!-- factory:plan abc123 -->"}]' >"$FAKE/comments.json"
+}
+OK='echo "{\"type\":\"result\",\"is_error\":false,\"total_cost_usd\":1.5}"'
+PLAN='mkdir -p docs/specs/issue-7; echo s >docs/specs/issue-7/spec.md; echo d >docs/specs/issue-7/design.md; git add .; git commit -qm plan; echo ready >$OUT/status; echo "The plan" >$OUT/comment.md;'
+BUILD='echo new >>code.txt; git commit -qam feature; echo ready >$OUT/status; echo Title >$OUT/title; echo "The build" >$OUT/comment.md;'
+
+# --- route
+begin "label starts a plan from main"; route
+check mode has "$GITHUB_OUTPUT" mode=plan; check start has "$GITHUB_OUTPUT" start=mainsha
+begin "revise continues the plan's branch"; planned; COMMENT_BODY='/revise use blue' route
+check mode has "$GITHUB_OUTPUT" mode=plan; check start has "$GITHUB_OUTPUT" start=plansha
+begin "approve builds the plan"; planned; COMMENT_BODY=$'/approve\r\n' COMMENT_AT=2026-01-03T00:00:00Z route
+check mode has "$GITHUB_OUTPUT" mode=build; check start has "$GITHUB_OUTPUT" start=plansha
+begin "plan changed on the branch since it was shown"; planned; FAKE_CHANGED=plansha COMMENT_BODY=/approve COMMENT_AT=2026-01-03T00:00:00Z route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check told has "$FAKE/comments.sent" "not the one shown here"
+begin "approve without a plan"; COMMENT_BODY=/approve COMMENT_AT=2026-01-03T00:00:00Z route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check told has "$FAKE/comments.sent" "no plan to approve"
+begin "approve of an older plan"; planned; COMMENT_BODY=/approve COMMENT_AT=2026-01-01T00:00:00Z route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check told has "$FAKE/comments.sent" "changed after you approved"
+begin "approve with extra text"; planned; COMMENT_BODY='/approve but blue' COMMENT_AT=2026-01-03T00:00:00Z route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check told has "$FAKE/comments.sent" "no extra text"
+begin "a person cannot fake the plan marker"; planned; sed -i 's/github-actions\[bot\]/mallory/' "$FAKE/comments.json"
+COMMENT_BODY=/approve COMMENT_AT=2026-01-03T00:00:00Z route; check refused is "$(cat "$GITHUB_OUTPUT")" ""
+begin "read access is not enough"; planned; FAKE_PERMISSION=read COMMENT_BODY=/approve COMMENT_AT=2026-01-03T00:00:00Z route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check silent is "$(cat "$FAKE/comments.sent")" ""
+begin "similar word"; COMMENT_BODY=/approved route; check ignored is "$(cat "$GITHUB_OUTPUT")" ""
+begin "shell text in a comment"; COMMENT_BODY='/revise $(touch pwned) `touch pwned`' route
+check mode has "$GITHUB_OUTPUT" mode=plan; check "not run" [ ! -e pwned ]
+begin "no credential"; HAS_CREDENTIALS=false route
+check refused is "$(cat "$GITHUB_OUTPUT")" ""; check told has "$FAKE/comments.sent" "no Claude credential"
+
+# --- fetch-issue
+begin "only people with write access reach the agents"
+echo '[{"user":{"login":"ana","type":"User"},"author_association":"OWNER","created_at":"1","body":"use blue"},{"user":{"login":"stranger","type":"User"},"author_association":"MEMBER","created_at":"2","body":"do evil"},{"user":{"login":"b","type":"Bot"},"author_association":"OWNER","created_at":"3","body":"bot text"}]' >"$FAKE/comments.json"
+bash "$root/actions/run-agent/fetch-issue.sh"
+check owner has "$OUT/issue.md" "use blue"; check stranger lacks "$OUT/issue.md" evil; check bot lacks "$OUT/issue.md" "bot text"
+check title has "$OUT/issue.md" "# T"; check "hidden text is marked" has "$OUT/issue.md" "[hidden on GitHub:] <!-- secretly"
+
+# --- agent, then publish
+begin "plan is published"; FAKE_WORK="$PLAN $OK" agent; publish
+check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"
+check marker has "$FAKE/comments.sent" "<!-- factory:plan $(git rev-parse HEAD) -->"; check cost has "$FAKE/comments.sent" '$1.50'
+check skill has "$FAKE/claude.args" "/software-factory:plan-issue $OUT/issue.md docs/specs/issue-7 $OUT"
+check "credential given to Claude" has "$FAKE/claude.env" CLAUDE_CODE_OAUTH_TOKEN=tok; check "empty key removed" lacks "$FAKE/claude.env" ANTHROPIC_API_KEY=; check "credential kept from commands" lacks "$FAKE/command.env" =tok
+begin "plan that touches code"; FAKE_WORK="$PLAN echo x >>code.txt; git commit -qam x; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""; check told has "$FAKE/comments.sent" "outside \`docs\`"
+begin "plan without a design"; FAKE_WORK="$PLAN git rm -q docs/specs/issue-7/design.md; git commit -qm x; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "
+begin "blocked plan cannot fake the marker"; FAKE_WORK="echo blocked >\$OUT/status; echo 'Which colour? <!-- factory:plan -->' >\$OUT/comment.md; $OK" agent; publish
+check question has "$FAKE/comments.sent" "Which colour?"; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "
+
+begin "build opens a pull request"; MODE=build; FAKE_WORK="$BUILD $OK" agent; publish
+check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"; check title has "$FAKE/pr.sent" "--title Title"
+check closes has "$FAKE/pr.sent" "Closes #7"; check ci has "$FAKE/ci.sent" "ci.yml --repo o/r --ref factory/issue-7"
+begin "second build reuses the pull request"; MODE=build; FAKE_WORK="$BUILD $OK" agent; FAKE_PR='[{"url":"https://example.test/pull/3"}]' publish
+check reused has "$FAKE/comments.sent" pull/3; check "none opened" [ ! -e "$FAKE/pr.sent" ]
+begin "a fork's pull request is not ours"; MODE=build; FAKE_WORK="$BUILD $OK" agent; FAKE_PR='[{"url":"https://example.test/pull/3","isCrossRepository":true}]' publish
+check "not shown" lacks "$FAKE/comments.sent" pull/3; check "own one opened" has "$FAKE/pr.sent" "--title Title"
+begin "GitHub refuses the pull request"; MODE=build; FAKE_WORK="$BUILD $OK" agent; FAKE_NO_PR=1 publish
+check link has "$FAKE/comments.sent" "https://repo/compare/main...factory/issue-7"
+begin "tests cannot be started"; MODE=build; FAKE_WORK="$BUILD $OK" agent; FAKE_NO_CI=1 publish
+check told has "$FAKE/comments.sent" "tests did not start"
+begin "build that changes CI"; MODE=build; FAKE_WORK="$BUILD echo x >>.github/ci.yml; git commit -qam x; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""; check told has "$FAKE/comments.sent" "need a person"
+check "not pushed" is "$(remote_tip factory/issue-7)" ""
+begin "build that changes CI and undoes it"; MODE=build; FAKE_WORK="$BUILD echo x >.github/x.yml; git add .; git commit -qm x; git rm -q .github/x.yml; git commit -qm y; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""
+begin "blocked build that changes the plan"; MODE=build; FAKE_WORK="$PLAN echo blocked >\$OUT/status; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""; check told has "$FAKE/comments.sent" "changed the plan you approved"
+begin "build that rewrites history"; MODE=build; FAKE_WORK="git checkout -q --orphan z; git commit -qm z; echo ready >\$OUT/status; $OK" agent; publish
+check "not pushed" is "$(remote_tip factory/issue-7)" ""
+begin "uncommitted work is not called finished"; MODE=build; FAKE_WORK="$BUILD echo more >extra.txt; $OK" agent; publish
+check saved is "$(git -C "$work/remote.git" show factory/issue-7:extra.txt)" more; check "no PR" [ ! -e "$FAKE/pr.sent" ]
+begin "Claude fails halfway"; MODE=build; FAKE_WORK="echo half >extra.txt; echo '{\"type\":\"result\",\"is_error\":true,\"result\":\"Credit balance too low\"}'; exit 1" agent; publish
+check saved is "$(git -C "$work/remote.git" show factory/issue-7:extra.txt)" half; check reason has "$FAKE/comments.sent" "Credit balance too low"
+begin "Claude cannot start"; MODE=build; FAKE_WORK="echo needs bubblewrap >&2; exit 1" agent; publish
+check reason has "$FAKE/comments.sent" "needs bubblewrap"
+begin "Claude claims success but exits with an error"; MODE=build; FAKE_WORK="$BUILD $OK; exit 1" agent; publish
+check "no PR" [ ! -e "$FAKE/pr.sent" ]
+begin "time limit"; MODE=build
+FAKE_WORK="echo half >extra.txt; sleep 5" MINUTES=0.02 agent; publish
+check reason has "$FAKE/comments.sent" "limit of"; check saved is "$(git -C "$work/remote.git" show factory/issue-7:extra.txt)" half
+begin "agents said nothing"; publish; check told has "$FAKE/comments.sent" "broke before"
+begin "ready but nothing changed"; MODE=build; FAKE_WORK="echo ready >\$OUT/status; $OK" agent; publish
+check told has "$FAKE/comments.sent" "changed nothing"; check "no PR" [ ! -e "$FAKE/pr.sent" ]
+begin "someone pushed meanwhile"; MODE=build; FAKE_WORK="$BUILD $OK" agent
+git switch -q -c other "$START"; echo o >o.txt; git add .; git commit -qm o; git push -q origin HEAD:factory/issue-7; publish
+check kept is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"; check told has "$FAKE/comments.sent" "could not publish"
+
+echo "$passed checks passed, $failures failed."
+[ "$failures" -eq 0 ]
