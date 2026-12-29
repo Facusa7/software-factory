@@ -61,7 +61,11 @@ runs:
           ${{ runner.temp }}/factory/status
           ${{ runner.temp }}/factory/title
           ${{ runner.temp }}/factory/comment.md
+          ${{ runner.temp }}/factory/attention.md
+          ${{ runner.temp }}/factory/details.md
+          ${{ runner.temp }}/factory/notes.md
           ${{ runner.temp }}/factory/check.md
+          ${{ runner.temp }}/factory/cost
           ${{ runner.temp }}/factory/factory.bundle
         retention-days: 14
 

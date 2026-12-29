@@ -17,6 +17,9 @@ mkdir -p "$OUT"
 : >"$OUT/status"
 : >"$OUT/title"
 : >"$OUT/comment.md"
+: >"$OUT/attention.md"
+: >"$OUT/details.md"
+: >"$OUT/notes.md"
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -225,6 +228,16 @@ reject_checks() {
   printf '\n\nThe next "/approve" has the tests written and reviewed again.\n' >>"$OUT/comment.md"
 }
 
+# The build is told to have its code reviewed. Whether it did is read from the log, not from its report.
+note_missing_review() {
+  [ -z "$reason" ] && [ "$status" = ready ] || return 0
+  if ! jq -ne 'any(inputs | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use")
+      | .input.subagent_type? // ""; endswith("code-reviewer"))' "$OUT/transcript.jsonl" >/dev/null 2>&1; then
+    printf '%s\n' "- No code reviewer looked at this build." | cat - "$OUT/attention.md" >"$OUT/attention.tmp"
+    mv "$OUT/attention.tmp" "$OUT/attention.md"
+  fi
+}
+
 reason=
 status=
 if [ "$MODE" = plan ]; then
@@ -238,9 +251,7 @@ else
     read_status
     restore_checks
     reject_checks
-    if [ -s "$OUT/notes.md" ]; then
-      printf '\n\n## What the tests do not cover\n\n%s\n' "$(head -c 5000 "$OUT/notes.md")" >>"$OUT/comment.md"
-    fi
+    note_missing_review
   fi
 fi
 
@@ -269,5 +280,6 @@ if [ "$MODE" = plan ] && [ "$status" = ready ]; then
   [ -z "$reason" ] || echo "$reason"
 fi
 
-[ "$total" = 0 ] || printf '\n\nEstimated cost: $%.2f\n' "$total" >>"$OUT/comment.md"
+rm -f "$OUT/cost"
+[ "$total" = 0 ] || printf '%.2f\n' "$total" >"$OUT/cost"
 [ "$MODE" != build ] || [ "$status" != ready ] || echo "checks=$checks" >>"${GITHUB_OUTPUT:-/dev/null}"

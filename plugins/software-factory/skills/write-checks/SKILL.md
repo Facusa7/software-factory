@@ -20,7 +20,7 @@ The tests run twice: on the code as it is now, and on the finished code. That is
    - `new`: the behaviour does not exist yet. Its check has to fail now, and pass when the work is done.
    - `unchanged`: it already works and has to stay that way. Its check has to pass now and later.
    - `manual`: a test cannot judge it, such as whether something looks right. Use this only when there is no observable result to test. If the project can take a screenshot, write a check that takes one.
-3. Write at least one check for each criterion that is not `manual`. Put the criterion's number in the name of the check, for example "AC-3 an empty list has no count". Give each criterion checks of its own: a range such as "AC-4 to AC-7" does not count.
+3. Write at least one check for each criterion that is not `manual`. Put the criterion's number in the name of the check, for example "AC-3 an empty list has no count". Give each criterion checks of its own: a range such as "AC-4 to AC-7" does not count. When a criterion gives several examples, test every one of them.
 4. Run them with the project's script. Every `new` check has to fail because the behaviour is missing, not because of a mistake in the check, such as a wrong selector or a step that does not exist. Read each failure and make sure. Every `unchanged` check has to pass. If the branch already has code from an earlier build of this issue, `new` checks may pass here; a script tries them on the code from before it.
 5. Work out every expected number and text again from the rules in the spec, step by step, including the examples the spec gives. At this point a check with a wrong expectation fails just like a good one. Someone else reviews them next.
 

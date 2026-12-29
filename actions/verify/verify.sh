@@ -50,4 +50,4 @@ run "$tip" after
 
 helpers=$(git diff --name-only --diff-filter=MDR "$base" "$tip" -- ':(glob)**/test/**' ':(glob)**/tests/**' | grep -vxFf <(printf '%s\n' "${files[@]}") || true)
 node "$here/proof.mjs" "$work" "$PROOF" "$(find "$FACTORY_SCREENSHOTS" -type f | wc -l)" "$helpers"
-cat "$PROOF/proof.md"
+cat "$PROOF/proof.md" "$PROOF/table.md"

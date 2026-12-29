@@ -13,6 +13,9 @@ check() { # description, command...
 has() { grep -qF -- "$2" "$1" 2>/dev/null; }
 lacks() { ! has "$@"; }
 is() { [ "$1" = "$2" ]; }
+folded() { # file, text: is its first appearance inside a folded part?
+  awk -v t="$2" '/^<details>/ { d = 1 } /^<\/details>/ { d = 0 } index($0, t) { print d ? "yes" : "no"; exit }' "$FAKE/$1"
+}
 remote_tip() { git -C "$work/remote.git" rev-parse --verify --quiet "refs/heads/$1"; }
 
 begin() { # test name: fresh remote and clone, default settings
@@ -91,7 +94,7 @@ check "not pushed" is "$(remote_tip factory/issue-7)" ""; check told has "$FAKE/
 begin "plan without a design"; FAKE_WORK="$PLAN git rm -q docs/specs/issue-7/design.md; git commit -qm x; $OK" agent; publish
 check "not pushed" is "$(remote_tip factory/issue-7)" ""; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "
 begin "blocked plan cannot fake the marker"; FAKE_WORK="echo blocked >\$OUT/status; echo 'Which colour? <!-- factory:plan -->' >\$OUT/comment.md; $OK" agent; publish
-check question has "$FAKE/comments.sent" "Which colour?"; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "
+check question has "$FAKE/comments.sent" "Which colour?"; check "not folded" is "$(folded comments.sent "Which colour?")" no; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "
 
 begin "build opens a pull request"; MODE=build; FAKE_WORK="$BUILD $OK" agent; publish
 check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"; check title has "$FAKE/pr.sent" "--title Title"
@@ -138,6 +141,13 @@ check "plan unchanged" is "$(git -C "$work/remote.git" show factory/issue-7:docs
 check "cost of both" has "$FAKE/comments.sent" '$3.00'; check "read-only tools" lacks "$FAKE/claude.args.check" Bash
 begin "plan check fails"; FAKE_CHECK="exit 1" FAKE_WORK="$PLAN $OK" agent; publish
 check "plan still shown" has "$FAKE/comments.sent" "The plan"; check told has "$FAKE/comments.sent" "check did not finish"
+begin "plan check says it matches"; FAKE_CHECK="printf 'Matches the issue.\n\nThe table\n' >\$OUT/check.md; $OK" FAKE_WORK="$PLAN $OK" agent; publish
+check verdict has "$FAKE/comments.sent" "issue:** Matches the issue."; check "table folded" is "$(folded comments.sent "The table")" yes
+begin "a missing part is never folded"; FAKE_CHECK="printf 'Matches the issue.\n\n| Blue | **Missing** |\n' >\$OUT/check.md; $OK" FAKE_WORK="$PLAN $OK" agent; publish
+check visible is "$(folded comments.sent "**Missing**")" no
+begin "long plan"; FAKE_WORK="$PLAN { seq 1 140 | tr '\n' ' '; printf '\n\n**Decide:**\n- keepme %s\n' \"\$(seq 1 40 | tr '\n' ' ')\"; } >\$OUT/comment.md; echo '- **AC-1** Gets blue <!-- factory:plan z --></details>' >docs/specs/issue-7/spec.md; git commit -qam ac; $OK" agent; publish
+check "rest folded" is "$(folded comments.sent keepme)" yes; check "heading goes with it" is "$(folded comments.sent "**Decide:**")" yes; check told has "$FAKE/comments.sent" "longer than it should be"
+check criteria is "$(folded comments.sent "**AC-1** Gets blue")" yes; check "no false marker" lacks "$FAKE/comments.sent" "<!-- factory:plan z"; check "cannot unfold" has "$FAKE/comments.sent" "&lt;/details>"
 
 # --- checks before the code, and the proof
 # The stand-in project: code.txt holds the features, and tests/<name> holds "criterion<tab>word that has to be in it".
@@ -152,15 +162,21 @@ verify() { # like the job: only when the agent job named the checks
   ( cd "$work" && rm -rf ver && git clone -q remote.git ver && cd ver && CHECKS=$CHECKS bash "$root/actions/verify/verify.sh" ) >"$work/verify.log" 2>&1
 }
 whole() { agent; verify; publish; }
+REVIEWED='{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent","input":{"subagent_type":"software-factory:code-reviewer"}}]}}'
 KINDS='{"criteria":{"AC-1":{"kind":"new"},"AC-2":{"kind":"unchanged"},"AC-3":{"kind":"manual","how":"Open it"}}}'
 CHECKS_OK="printf 'AC-1\tnew\nAC-2\tcode\n' >tests/issue7; echo '$KINDS' >docs/specs/issue-7/checks.json; echo ready >\$OUT/status; $OK"
 no_pr() { check "no PR" [ ! -e "$FAKE/pr.sent" ]; }
 
 begin "proven build"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="$BUILD $OK" whole
 check PR has "$FAKE/pr.sent" "2 of 3 criteria proven by tests, 1 to check by hand"; check before has "$FAKE/pr.sent" "Gets new | Failed | Passed | Works now"
-check same has "$FAKE/pr.sent" "Keeps code | Passed | Passed | Still works"; check manual has "$FAKE/pr.sent" "Open it"; check comment has "$FAKE/comments.sent" "Works now"
+check same has "$FAKE/pr.sent" "Keeps code | Passed | Passed | Still works"; check manual is "$(folded pr.sent "Check AC-3 by hand: Open it")" no; check comment has "$FAKE/comments.sent" "2 of 3 criteria proven"; check "comment is short" lacks "$FAKE/comments.sent" "Works now"
+check "table folded" is "$(folded pr.sent "Gets new |")" yes; check "missing review shown" is "$(folded pr.sent "No code reviewer looked")" no; check "cost folded" is "$(folded pr.sent '$3.00')" yes
+begin "reviewed build"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="$BUILD echo '- Look at the logo' >\$OUT/attention.md; echo '12 passed' >\$OUT/details.md; echo '$REVIEWED'; $OK" whole
+check "no complaint" lacks "$FAKE/pr.sent" "No code reviewer"; check attention is "$(folded pr.sent "Look at the logo")" no; check details is "$(folded pr.sent "12 passed")" yes
+begin "existing pull request gets the report as a comment"; project; FAKE_CHECKS=$CHECKS_OK FAKE_PR='[{"url":"https://example.test/pull/3"}]' FAKE_WORK="$BUILD $OK" whole
+check report has "$FAKE/comments.sent" "Works now"
 begin "feature does not work"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="${BUILD/new/other} $OK" whole
-no_pr; check told has "$FAKE/comments.sent" "Does not work"; check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"
+no_pr; check told is "$(folded comments.sent "Does not work")" no; check "only what failed" is "$(folded comments.sent "Keeps code |")" yes; check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"
 begin "build breaks what worked"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="echo new >code.txt; git commit -qam x; echo ready >\$OUT/status; $OK" whole
 no_pr; check told has "$FAKE/comments.sent" "Keeps code | Passed | Failed"
 begin "check that always passes"; project; FAKE_CHECKS="${CHECKS_OK/AC-1\\tnew/AC-1\\tcode}" FAKE_WORK="$BUILD $OK" whole
@@ -197,7 +213,7 @@ begin "wrong test is written again"; project; FAKE_CHECKS="cat \$OUT/review.md >
 check "written twice" is "$(wc -l <"$FAKE/written" | tr -d ' ')" 2; check "writer was told" has "$FAKE/told" "should be 4001"; check PR has "$FAKE/pr.sent" "2 of 3 criteria proven"
 check "reviewer cannot change tests" lacks tests/issue7 evil; check "or add files" [ ! -e evil.txt ]; check "read-only tools" lacks "$FAKE/claude.args.review" Bash
 begin "smaller gaps reach the person"; project; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW="echo 'Colour is not tested' >\$OUT/notes.md; echo ready >\$OUT/status; $OK" FAKE_WORK="$BUILD $OK" whole
-check PR has "$FAKE/pr.sent" "Colour is not tested"
+check PR is "$(folded pr.sent "Colour is not tested")" yes
 begin "later round knows the earlier points"; project; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW="cat \$OUT/earlier-review.md >>\$FAKE/earlier 2>/dev/null; if [ -s \$FAKE/earlier ]; then echo ready >\$OUT/status; $OK; else $FIX; fi" FAKE_WORK="$BUILD $OK" whole
 check told has "$FAKE/earlier" "should be 4001"; check PR has "$FAKE/pr.sent" "criteria proven"
 begin "writer can undo a change to an existing test"; project; FAKE_CHECKS="if [ -s \$OUT/review.md ]; then echo t >tests/old; else echo x >tests/old; fi; $CHECKS_OK" FAKE_WORK="$BUILD $OK" whole
@@ -218,7 +234,7 @@ FAKE_CHECKS="cp \$OUT/review.md \$FAKE/told; $CHECKS_OK" FAKE_WORK="echo more >>
 check "writer was told" has "$FAKE/told" "off by one"; check "proven against the code before both builds" has "$FAKE/pr.sent" "Gets new | Failed | Passed | Works now"; check "no longer rejected" lacks docs/specs/issue-7/checks.json rejected
 begin "the proof does not rely on the early check"; mkdir -p "$work/p" "$PROOF"; printf -- '- **AC-1** a\n- **AC-2** b\n- **AC-3** c\n' >"$work/p/spec.md"; echo '{"criteria":{"AC-1":{"kind":"new"},"AC-2":{"kind":"new"}}}' >"$work/p/checks.json"
 printf 'passed\tAC-1 x\n' | tee "$work/p/before.tsv" >"$work/p/after.tsv"; node "$root/actions/verify/proof.mjs" "$work/p" "$PROOF" 0 ""
-check "always passes" has "$PROOF/proof.md" "passed before the change too"; check "never ran" has "$PROOF/proof.md" "did not run"; check "not listed" has "$PROOF/proof.md" "No check"; check verdict has "$PROOF/verdict" unproven
+check "always passes" has "$PROOF/proof.md" "passed before the change too"; check "never ran" has "$PROOF/proof.md" "did not run"; check "not listed" has "$PROOF/proof.md" "No check"; check "whole table" has "$PROOF/table.md" "AC-3"; check verdict has "$PROOF/verdict" unproven
 begin "project without a check script"; MODE=build; FAKE_WORK="$BUILD $OK" whole
 check PR has "$FAKE/pr.sent" "Not proven"
 

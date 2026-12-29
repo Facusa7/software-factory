@@ -24,6 +24,7 @@ You cannot talk to the user. Put choices that are theirs in your report.
 
 ## Rules
 
+- Match the length to the change. A small change to an existing feature needs about 300 words: the approach, the files to change, any contract that changes, how it is tested, and the tasks. Leave out a section that has nothing to say, and point to the spec instead of repeating it.
 - Choose the simplest design that meets the acceptance criteria. Do not add layers, services or packages for needs the spec does not mention.
 - Every AC maps to at least one task. If one cannot be met, say so.
 - Check current versions and licences of new packages in their documentation, not from memory. Some common .NET libraries now need a commercial licence.

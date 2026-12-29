@@ -36,5 +36,7 @@ Do not change `.github`, `.claude` or `.mcp.json` in any commit; a result that d
 Write these files in the output folder:
 
 - `title`: one line for the pull request, in the style of the repository's commit messages.
-- `comment.md`: the pull request description, in plain language. Cover what changed, each AC with its result and the test that covers it, the exact test commands with their totals, what the reviewers found and what was done about it, any step of these instructions or agent that you left out and why, and anything unverified.
-- `status`: one word. Write `ready` only if the full build and all tests pass on the final commit, every AC in the plan is met, and no blocking finding is open. Otherwise write `blocked`, and say in `comment.md` what is missing and what you need from the person.
+- `comment.md`: the top of the pull request. Two or three sentences, at most 60 words, on what is different for the user and anything unusual about how. No lists, criteria, commands or totals: a script adds the proof.
+- `attention.md`: only what the person must know or look at before merging, one line each, starting with "- ". For example a step you left out and why, something that matters and could not be verified, a finding that is still open, a change outside the plan. Leave the file empty if there is nothing; do not fill it with what went well. A script adds a line when no code reviewer ran.
+- `details.md`: the evidence, shown folded: the test commands with their totals, and what the reviewers found and what was done about it, and smaller things that were not verified. At most 150 words.
+- `status`: one word. Write `ready` only if the full build and all tests pass on the final commit, every AC in the plan is met, and no blocking finding is open. Otherwise write `blocked`, and use `comment.md` for what is missing and what you need from the person, in at most 100 words.
