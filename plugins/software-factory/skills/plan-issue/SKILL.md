@@ -16,10 +16,10 @@ The issue file holds the request and the comments of the people who work on the 
 ## Work
 
 1. Read the issue file and the project's guidance. If the spec folder already has a plan, this is a revision: change what the newest comments ask for and keep the rest.
-2. Run `software-factory:product-analyst` to write `spec.md` in the spec folder. Give it the absolute path of the repository, the issue file and the spec path. Tell it to keep the scope to what the issue asks.
-3. Settle its open questions with the option it recommends. Record each in the spec under **Assumptions**, with the alternative.
+2. Run `software-factory:product-analyst` to write `spec.md` in the spec folder. Give it the absolute path of the repository, the issue file and the spec path. Tell it to keep the scope to what the issue asks, and the spec as short as the change is small.
+3. Settle its open questions with the option it recommends. Record each in the spec under **Assumptions**, in one line with the alternative, in place of the open question.
 4. Run `software-factory:architect` to write `design.md` in the same folder. Its decisions for the user get the same treatment, under **Assumptions** in the design.
-5. Check that every AC maps to a task, that the two documents agree, and that nothing in them goes beyond the issue. Work out the result of every example with a number again; they become tests.
+5. Check that every AC maps to a task, that the two documents agree, and that nothing in them goes beyond the issue or is said twice. Shorten what is longer than the change needs, without losing a rule, a limit or an example. Work out the result of every example with a number again; they become tests.
 6. Commit the documents on the current branch. Change nothing outside `docs`, in any commit. Do not push.
 
 The plan cannot include changes under `.github`; the build is not allowed to make them. List any that are needed as steps for the person.
@@ -28,5 +28,5 @@ The plan cannot include changes under `.github`; the build is not allowed to mak
 
 Write these files in the output folder:
 
-- `comment.md`: what the person needs in order to decide, in plain language and under 500 words. Cover what will be built and what will not, the acceptance criteria, the approach in a few lines, new dependencies, and every assumption with its alternative. Put the assumptions that would change the result most first.
+- `comment.md`: what the person has to know to say yes or no, in plain language. About 80 words for a small change, never more than 250. First what will be different for the user, in one to three sentences. Then **Decide**: only the assumptions that would visibly change the result and that a reasonable person could want otherwise, one line each with the alternative, the most important first. Then new dependencies and steps for the person, if there are any. Leave out the acceptance criteria, the approach and the other assumptions: the criteria are shown below your text, and the rest is in the documents.
 - `status`: one word. Write `ready` if the plan can be built as written. Write `blocked` if the issue is too unclear for even a sensible assumption, or cannot be done; `comment.md` then says what you need to know.

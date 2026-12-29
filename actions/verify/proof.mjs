@@ -16,7 +16,7 @@ for (const [id, text] of criteria) {
   const row = [`**${id}** ${short(text)}`];
   if (kind === 'manual') {
     row.push('-', '-', '**Check by hand**');
-    manual.push(`- **${id}**: ${cell(how || 'The checks do not say how.')}`);
+    manual.push(`- Check ${id} by hand: ${cell(how || 'The checks do not say how.')}`);
   } else {
     const was = before(id), is = after(id);
     let verdict = 'Proven';
@@ -33,15 +33,18 @@ for (const [id, text] of criteria) {
 
 const tested = criteria.size - manual.length;
 const proven = criteria.size > 0 && !problems.length;
-const lines = [];
+const table = rows => ['| What was agreed | Before | After | Result |', '|---|---|---|---|', ...rows].join('\n') + '\n';
+const lines = [], attention = [];
 if (!criteria.size) lines.push('The spec has no numbered criteria, so nothing could be proven.');
-else {
-  lines.push(`**${tested - problems.length} of ${criteria.size} criteria proven by tests${manual.length ? `, ${manual.length} to check by hand` : ''}.** ` +
-    'The tests were written from the approved plan before the code, and run on the old and the new code.',
-    '', '| What was agreed | Before | After | Result |', '|---|---|---|---|', ...rows);
-}
-if (manual.length) lines.push('', '**To check by hand:**', ...manual);
+else lines.push(`${proven ? '✅' : '❌'} **${tested - problems.length} of ${criteria.size} criteria proven by tests${manual.length ? `, ${manual.length} to check by hand` : ''}.**`);
+if (problems.length) lines.push('', table(rows.filter((_, i) => problems.includes([...criteria.keys()][i]))));
 if (Number(screenshots)) lines.push('', `The run has ${screenshots} screenshot(s) of the new version, in \`factory-screenshots\`.`);
-if (helpers) lines.push('', 'The build also changed these existing test files, which the checks may use. Look at them in the review:', ...helpers.split('\n').map(file => `- \`${file}\``));
-writeFileSync(join(proof, 'proof.md'), lines.join('\n') + '\n');
-writeFileSync(join(proof, 'verdict'), proven ? 'proven\n' : 'unproven\n');
+attention.push(...manual);
+if (helpers) attention.push(`- The build changed existing test files, which the checks may use: ${helpers.split('\n').map(file => `\`${file}\``).join(', ')}.`);
+
+// The person sees proof.md and attention.md at once, and table.md when they unfold it.
+const write = (name, text) => writeFileSync(join(proof, name), text);
+write('proof.md', lines.join('\n') + '\n');
+write('attention.md', attention.map(line => line + '\n').join(''));
+write('table.md', criteria.size ? 'The tests were written from the approved plan before the code, and run on the old and the new code.\n\n' + table(rows) : '');
+write('verdict', proven ? 'proven\n' : 'unproven\n');

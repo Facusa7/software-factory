@@ -26,11 +26,12 @@ Change nothing in the repository.
 
 ## Report
 
-Write `check.md` in the output folder, in plain language and under 250 words:
+Write `check.md` in the output folder, in plain language and as short as you can. The person sees the first paragraph; the rest is folded, unless something is missing or untrue.
 
-- First line: **Matches the issue.**, or **Look at this before approving:** followed by the one or two things that matter most.
-- A table with the columns "You asked for", "In the plan" and "Criteria". Write **Missing** where the plan has nothing.
-- **Added:** behaviour the issue does not ask for, or "Nothing".
+- First paragraph: "Matches the issue.", or "**Look at this before approving:**" followed by the one or two things that matter most, in one or two sentences.
+- A table with the columns "You asked for" and "Criteria", a few words in each cell. Write **Missing** where the plan has nothing.
+- **Added:** behaviour the issue does not ask for. Leave this out if there is none.
+- **Could be meant differently:** assumptions a reasonable person might have wanted otherwise, one line each. Leave this out if there are none.
 - **Not true:** wrong claims about the repository, with the file that shows it, and examples that do not follow from their rule, with the calculation. Leave this out if there are none.
 
 Do not praise the plan, and do not suggest other designs.

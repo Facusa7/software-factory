@@ -63,7 +63,7 @@ flowchart TB
 
 🟨 You · 🟪 Claude agents · 🟩 Automated scripts, no AI
 
-1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan and an independent check of it against your issue, and commits the full spec and design to the branch `factory/issue-<number>`.
+1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a short plan, what you have to decide, and an independent check of it against your issue, and commits the full spec and design to the branch `factory/issue-<number>`.
 2. Comment `/revise` with what to change, or `/approve` to build it.
 3. The factory turns the acceptance criteria into checks, then builds, tests and reviews the change. If the checks prove it, it opens a pull request, and starts the repository's CI on it. You merge it.
 
@@ -77,7 +77,7 @@ Work on an issue always continues from its branch. To start over from the curren
 - **The code against the plan.** Before any code exists, another agent turns each acceptance criterion into a test of the running application. A third agent works out every expected result again, and a script tries the tests on the old code; a build only starts when every criterion has a good one. The agents that write the code cannot change those tests. A separate job runs them on the old and the new code. New behaviour has to fail before and pass after, and behaviour that should stay has to pass both times.
 - **The rest is yours.** Criteria that a test cannot judge are listed for you to check by hand, with screenshots where the project can take them.
 
-The pull request shows the result for each criterion. A build that is not proven does not get one. If the plan misunderstood you, the tests prove the wrong thing, so read the plan before you approve it.
+The pull request starts with what changed, whether it is proven, and what to check before merging, such as a review that was skipped. The result for each criterion and the rest of the evidence are folded below it. A script decides this layout, not the agents. A build that is not proven does not get a pull request, and says which criteria failed. If the plan misunderstood you, the tests prove the wrong thing, so read the plan before you approve it.
 
 ### Set up a repository
 

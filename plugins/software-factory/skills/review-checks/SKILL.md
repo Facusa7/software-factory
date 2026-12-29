@@ -19,7 +19,7 @@ Go through every test, and every row of examples:
 
 1. **Work out the expected result yourself** from the rules in the spec and what the test does, step by step. Write the calculation down: what the state is after each step, and what the result must then be. Do this before you look at what the test expects. Do not rely on an example in the spec; work that out too.
 2. Compare your result with the test, and with the example in the spec if there is one.
-3. Ask whether a wrong build could still pass: the test checks less than its criterion says, compares loosely, or never reaches the step that matters.
+3. Ask whether a wrong build could still pass: the test checks less than its criterion says, leaves out one of its examples, compares loosely, or never reaches the step that matters.
 4. Ask whether a right build could fail: a step does something other than its text says, or the test expects something the spec does not settle.
 
 ## What is worth sending back
@@ -43,4 +43,4 @@ Write `status` in the output folder, one word:
 - `fix`: something has to be sent back. Write `review.md` there: for each problem the test, the calculation, and what it should be. Leave notes out of it.
 - `blocked`: the spec itself is wrong or contradicts itself, so no test could be right. Write `comment.md` there, for the person who approved the plan: which criterion, the calculation in one line, and the exact text to send as `/revise`. Mention problems in the tests as well.
 
-If you have notes, write them to `notes.md` too, as a short list in plain language. The person who merges the work reads it to know what the tests do not cover.
+If you have notes, write them to `notes.md` too, as a list in plain language: at most five, one line each, the most important first. The person who merges the work reads it to know what the tests do not cover, so leave out what would not change their mind.

@@ -4,10 +4,14 @@ import { join } from 'node:path';
 
 export function readWork(folder) {
   const read = name => readFileSync(join(folder, name), 'utf8');
+  return { criteria: readCriteria(read('spec.md')), kinds: JSON.parse(read('checks.json')).criteria ?? {}, results: name => results(read(name)) };
+}
+
+export function readCriteria(spec) {
   const criteria = new Map();
-  for (const [, id, text] of read('spec.md').matchAll(/^\s*(?:[-*|]\s+|#+\s+|\d+\.\s+)?\*{0,2}(AC-\d+)\b[:.]?\*{0,2}[:.]?\s*(.*)$/gm))
+  for (const [, id, text] of spec.matchAll(/^\s*(?:[-*|]\s+|#+\s+|\d+\.\s+)?\*{0,2}(AC-\d+)\b[:.]?\*{0,2}[:.]?\s*(.*)$/gm))
     if (!criteria.has(id)) criteria.set(id, text);
-  return { criteria, kinds: JSON.parse(read('checks.json')).criteria ?? {}, results: name => results(read(name)) };
+  return criteria;
 }
 
 /** Lines of "passed<tab>name" or "failed<tab>name", by the criteria that the name mentions. */
