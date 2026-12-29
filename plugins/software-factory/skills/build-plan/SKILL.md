@@ -13,6 +13,14 @@ A person approved the `spec.md` and `design.md` in the spec folder. Build those,
 
 Nobody can answer you during this run. Read [delivery-loop.md](../build-feature/delivery-loop.md) and follow it, with this change: wherever it says to stop and ask the user, stop the work and report `blocked` instead.
 
+## The checks
+
+If the spec folder has a `checks.json`, someone else has already turned the acceptance criteria into tests. Its `files` list says where they are, and `.github/factory/README.md` says how to run them. They run again without you when you are finished, and the work only counts if they pass.
+
+- Run them before you start and before you report. Every criterion marked `new` has to go from failing to passing.
+- Do not change those files or `checks.json`; a result that does is refused. If a check is wrong, report `blocked` and say why.
+- They do not replace your own tests.
+
 ## Work
 
 1. Read the project's guidance, the spec and the design. If the spec folder has a `progress.md`, continue from it.
@@ -28,5 +36,5 @@ Do not change `.github`, `.claude` or `.mcp.json` in any commit; a result that d
 Write these files in the output folder:
 
 - `title`: one line for the pull request, in the style of the repository's commit messages.
-- `comment.md`: the pull request description, in plain language. Cover what changed, each AC with its result and the test that covers it, the exact test commands with their totals, what the reviewers found and what was done about it, and anything unverified or left out.
+- `comment.md`: the pull request description, in plain language. Cover what changed, each AC with its result and the test that covers it, the exact test commands with their totals, what the reviewers found and what was done about it, any step of these instructions or agent that you left out and why, and anything unverified.
 - `status`: one word. Write `ready` only if the full build and all tests pass on the final commit, every AC in the plan is met, and no blocking finding is open. Otherwise write `blocked`, and say in `comment.md` what is missing and what you need from the person.

@@ -20,7 +20,7 @@ on:
         type: number
         default: 30
       build-minutes:
-        description: At most 180, because the job around it stops at 210.
+        description: At most 150, because the job around it stops at 210 and also sets up and writes checks.
         type: number
         default: 120
       max-budget-usd:
@@ -65,6 +65,8 @@ jobs:
     permissions:
       contents: read
       issues: read
+    outputs:
+      checks: ${{ steps.agent.outputs.checks }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,7 +79,8 @@ jobs:
         if: needs.route.outputs.mode == 'build'
         uses: ./.github/actions/factory-setup
 
-      - uses: Facusa7/software-factory/actions/run-agent@main
+      - id: agent
+        uses: Facusa7/software-factory/actions/run-agent@main
         with:
           mode: ${{ needs.route.outputs.mode }}
           branch: ${{ needs.route.outputs.branch }}
@@ -90,10 +93,34 @@ jobs:
           claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
           anthropic-api-key: ${{ secrets.anthropic-api-key }}
 
+  # Runs the checks for the issue on the old and the new code, on a machine the agents never used.
+  verify:
+    name: Prove the result
+    needs: [route, agent]
+    if: needs.agent.outputs.checks != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.start }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the project
+        uses: ./.github/actions/factory-setup
+
+      - uses: Facusa7/software-factory/actions/verify@main
+        with:
+          start: ${{ needs.route.outputs.start }}
+          checks: ${{ needs.agent.outputs.checks }}
+
   # Checks what the agents produced and puts it on GitHub. It never runs their code.
   publish:
     name: Publish the result
-    needs: [route, agent]
+    needs: [route, agent, verify]
     if: always() && needs.route.outputs.mode != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
-# Runs one factory skill without a person present, then collects its commits and report in OUT.
-# The report is input for the publish job, which does its own checks.
+# Runs the factory's skills without a person present, then collects their commits and report in OUT.
+# A plan is written, then checked against the issue in a separate session. For a build, a separate
+# session first writes the checks that decide whether it worked. This script starts those sessions
+# itself, so that the agents who do the work cannot leave them out.
+# The result is input for the verify and publish jobs, which do their own checks.
 set -uo pipefail
 
 case "$MODE" in
-  plan) request="plan-issue $OUT/issue.md docs/specs/issue-$ISSUE $OUT" ;;
-  build) request="build-plan docs/specs/issue-$ISSUE $OUT" ;;
+  plan | build) ;;
   *) echo "Unknown mode: $MODE" >&2; exit 1 ;;
 esac
 
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../plugins/software-factory" && pwd) || exit 1
+spec="docs/specs/issue-$ISSUE"
 mkdir -p "$OUT"
+: >"$OUT/status"
+: >"$OUT/title"
+: >"$OUT/comment.md"
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -20,52 +26,139 @@ git switch --quiet -C "$BRANCH" "$START" || exit 1
 [ -n "${ANTHROPIC_API_KEY:-}" ] || unset ANTHROPIC_API_KEY
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] || unset CLAUDE_CODE_OAUTH_TOKEN
 
-# Bash reads BASH_ENV before each command, so what Claude runs does not inherit the credential. This
-# stops accidents, such as a test that prints its environment. It does not stop a command that goes
-# looking for the credential. Claude Code's own protection (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1) also
-# blocks Docker, which integration tests need, and leaves placeholder files that break "git add".
 export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=0
-export BASH_ENV="$OUT/no-credentials.sh"
-echo "unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN" >"$BASH_ENV"
+echo "unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN" >"$OUT/no-credentials.sh"
 export DISABLE_UPDATES=1
 # Full test suites take longer than the two minutes a command gets by default.
 export BASH_DEFAULT_TIMEOUT_MS=900000 BASH_MAX_TIMEOUT_MS=1800000
 # Wait for agents that run in the background instead of giving up after ten minutes.
 export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=10800000
 
-args=(
-  -p "/software-factory:$request"
-  --plugin-dir "$plugin"
-  --add-dir "$OUT" "$plugin"
-  --permission-mode dontAsk
-  --allowedTools "Agent,Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write"
-  --output-format stream-json --verbose
-)
-[ -z "$MODEL" ] || args+=(--model "$MODEL")
-[ -z "$MAX_BUDGET_USD" ] || args+=(--max-budget-usd "$MAX_BUDGET_USD")
+total=0
+# Runs one skill in a new session. Sets reason when it did not end well, and adds to total.
+session() { # name for the logs, minutes, tools, prompt
+  local transcript="$OUT/transcript$1.jsonl" errors="$OUT/errors$1.log" minutes=$2 code result cost failed detail
+  local args=(
+    -p "/software-factory:$4"
+    --plugin-dir "$plugin"
+    --add-dir "$OUT" "$plugin"
+    --permission-mode dontAsk
+    --allowedTools "$3"
+    --output-format stream-json --verbose
+  )
+  [ -z "$MODEL" ] || args+=(--model "$MODEL")
+  [ -z "$MAX_BUDGET_USD" ] || args+=(--max-budget-usd "$MAX_BUDGET_USD")
 
-timeout --signal=INT --kill-after=60s "${MINUTES}m" "$CLAUDE" "${args[@]}" \
-  </dev/null >"$OUT/transcript.jsonl" 2>"$OUT/errors.log"
-code=$?
+  # Bash reads BASH_ENV before each command, so what Claude runs does not inherit the credential. This
+  # stops accidents, such as a test that prints its environment. It does not stop a command that goes
+  # looking for the credential. Claude Code's own protection (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1) also
+  # blocks Docker, which integration tests need, and leaves placeholder files that break "git add".
+  BASH_ENV="$OUT/no-credentials.sh" timeout --signal=INT --kill-after=60s "${minutes}m" "$CLAUDE" "${args[@]}" \
+    </dev/null >"$transcript" 2>"$errors"
+  code=$?
 
-result=$(jq -c 'select(.type == "result")' "$OUT/transcript.jsonl" 2>/dev/null | tail -n 1)
-cost=$(jq -r '.total_cost_usd // empty' <<<"$result")
-failed=$(jq -r '.is_error // false' <<<"$result")
-echo "Claude exited with $code. Estimated cost: ${cost:-unknown} USD."
+  result=$(jq -c 'select(.type == "result")' "$transcript" 2>/dev/null | tail -n 1)
+  cost=$(jq -r '.total_cost_usd // 0' <<<"$result")
+  failed=$(jq -r '.is_error // false' <<<"$result")
+  total=$(jq -n --arg a "$total" --arg b "${cost:-0}" '($a | tonumber) + ($b | tonumber)')
+  echo "${4%% *}: Claude exited with $code. Estimated cost: ${cost:-unknown} USD."
 
-status=$(head -n 1 "$OUT/status" 2>/dev/null | tr -d '[:space:]')
+  reason=
+  if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+    reason="The run reached its limit of $minutes minutes."
+  elif [ "$code" -ne 0 ] || [ "$failed" = true ] || [ -z "$result" ]; then
+    detail=$(jq -r '.result // .subtype // empty' <<<"$result")
+    [ -n "$detail" ] || detail=$(tail -n 5 "$errors")
+    reason="Claude stopped with an error: ${detail:0:500}"
+  fi
+}
+read_status() {
+  status=$(head -n 1 "$OUT/status" | tr -d '[:space:]')
+  [ -n "$reason" ] || [ "$status" = ready ] || [ "$status" = blocked ] ||
+    reason="The run ended without saying whether the work is finished."
+}
+
+all_tools="Agent,Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write"
+checks=
+
+# Writes the checks and commits them. Sets checks to that commit, or reason or status when it can't.
+write_checks() {
+  local before files file earlier planned
+  before=$(git rev-parse HEAD)
+  checks=$(git log -1 --format=%H -- "$spec/checks.json")
+  planned=$(git log -1 --format=%H -- "$spec/spec.md" "$spec/design.md")
+  if [ -n "$checks" ] && git merge-base --is-ancestor "$planned" "$checks"; then
+    echo "Using the checks that were already written for this plan."
+    return
+  fi
+  checks=
+  earlier=$(jq -r '.files[]?' "$spec/checks.json" 2>/dev/null)
+
+  session -checks 30 "Bash,Edit,Glob,Grep,Read,Write" "write-checks $spec $ISSUE $OUT"
+  read_status
+  # Take the files whether or not they were committed.
+  git reset --quiet --soft "$before"
+  git add --all
+  if [ -n "$reason" ] || [ "$status" = blocked ]; then
+    git reset --quiet --hard "$before"
+    [ -z "$reason" ] || reason="The checks for this plan could not be written, so nothing was built. $reason"
+    return
+  fi
+
+  files=$(git -c core.quotepath=off diff --cached --name-only --no-renames "$before" -- ':(exclude)'"$spec/checks.json")
+  while read -r file; do
+    [ -n "$file" ] || continue # every criterion is checked by hand
+    if ! grep -qE '(^|/)tests?/' <<<"$file"; then
+      reason="The checks for this plan changed a file that is not a test: $file."
+    elif git cat-file -e "$before:$file" 2>/dev/null && ! grep -qxF "$file" <<<"$earlier"; then
+      reason="The checks for this plan changed an existing file: $file."
+    fi
+  done <<<"$files"
+  jq -e '.criteria | type == "object" and length > 0' "$spec/checks.json" >/dev/null 2>&1 ||
+    reason="The checks for this plan have no valid checks.json."
+  if [ -n "$reason" ]; then
+    git reset --quiet --hard "$before"
+    reason="$reason Nothing was built."
+    return
+  fi
+
+  # Everything the checks consist of, so that the build can be stopped from changing it.
+  files=$(while read -r file; do [ ! -f "$file" ] || printf '%s\n' "$file"; done <<<"$files"$'\n'"$earlier")
+  jq --arg files "$files" '.files = ($files | split("\n") | map(select(. != "")) | unique)' "$spec/checks.json" >"$OUT/checks.json" &&
+    cp "$OUT/checks.json" "$spec/checks.json"
+  git add --all
+  git commit --quiet --no-verify -m "Add checks for the plan of issue $ISSUE"
+  checks=$(git rev-parse HEAD)
+  : >"$OUT/status"
+  : >"$OUT/comment.md"
+}
+
+# Puts back checks that the build changed. The next run would otherwise take them for the real ones.
+restore_checks() {
+  local files
+  [ -n "$checks" ] || return 0
+  mapfile -t files < <(git show "$checks:$spec/checks.json" | jq -r '.files[]')
+  files+=("$spec/checks.json")
+  ! git diff --quiet "$checks" -- "${files[@]}" || return 0
+  git checkout --quiet "$checks" -- "${files[@]}"
+  git commit --quiet --no-verify -m "Restore the checks for issue $ISSUE" -- "${files[@]}"
+  [ -n "$reason" ] || reason="The build changed the checks that were written for this plan. They have been put back, so the result has to be tested again."
+}
+
 reason=
-if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
-  reason="The run reached its limit of $MINUTES minutes."
-elif [ "$code" -ne 0 ] || [ "$failed" = true ] || [ -z "$result" ]; then
-  detail=$(jq -r '.result // .subtype // empty' <<<"$result")
-  [ -n "$detail" ] || detail=$(tail -n 5 "$OUT/errors.log")
-  reason="Claude stopped with an error: ${detail:0:500}"
-elif [ "$status" != ready ] && [ "$status" != blocked ]; then
-  reason="The run ended without saying whether the work is finished."
+status=
+if [ "$MODE" = plan ]; then
+  session "" "$MINUTES" "$all_tools" "plan-issue $OUT/issue.md $spec $OUT"
+  read_status
+else
+  # Without this script the project cannot run checks, and the publish job says so.
+  [ ! -f .github/factory/run-checks.sh ] || write_checks
+  if [ -z "$reason" ] && [ "$status" != blocked ]; then
+    session "" "$MINUTES" "$all_tools" "build-plan $spec $OUT"
+    read_status
+    restore_checks
+  fi
 fi
-
-unset BASH_ENV
 
 # Save work that was never committed, so that a run cut short is not lost.
 git add --all
@@ -76,13 +169,21 @@ fi
 
 if [ -n "$reason" ]; then
   echo "$reason"
-  printf 'failed\n' >"$OUT/status"
-  { printf '%s\n\n' "$reason"; cat "$OUT/comment.md" 2>/dev/null; } >"$OUT/comment.tmp"
+  status=failed
+  { printf '%s\n\n' "$reason"; cat "$OUT/comment.md"; } >"$OUT/comment.tmp"
   mv "$OUT/comment.tmp" "$OUT/comment.md"
 fi
-touch "$OUT/comment.md" "$OUT/title"
-[ -z "$cost" ] || printf '\n\nEstimated cost: $%.2f\n' "$cost" >>"$OUT/comment.md"
+printf '%s\n' "$status" >"$OUT/status"
 
 if [ "$(git rev-parse HEAD)" != "$START" ]; then
   git bundle create --quiet "$OUT/factory.bundle" "$START..HEAD" || exit 1
 fi
+
+# After the plan is packed, so that nothing the checker does can end up in it.
+if [ "$MODE" = plan ] && [ "$status" = ready ]; then
+  session -check 10 "Glob,Grep,Read,Write" "check-plan $OUT/issue.md $spec $OUT"
+  [ -z "$reason" ] || echo "$reason"
+fi
+
+[ "$total" = 0 ] || printf '\n\nEstimated cost: $%.2f\n' "$total" >>"$OUT/comment.md"
+[ "$MODE" != build ] || [ "$status" != ready ] || echo "checks=$checks" >>"${GITHUB_OUTPUT:-/dev/null}"

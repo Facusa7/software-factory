@@ -18,7 +18,7 @@ remote_tip() { git -C "$work/remote.git" rev-parse --verify --quiet "refs/heads/
 begin() { # test name: fresh remote and clone, default settings
   name=$1
   work=$(mktemp -d)
-  export FAKE="$work/fake" OUT="$work/out" GITHUB_OUTPUT="$work/output"
+  export FAKE="$work/fake" OUT="$work/out" PROOF="$work/proof" FACTORY_SCREENSHOTS="$work/shots" GITHUB_OUTPUT="$work/output"
   mkdir -p "$FAKE" "$OUT"; : >"$GITHUB_OUTPUT"; : >"$FAKE/comments.sent"
   git init --quiet --bare -b main "$work/remote.git"
   git clone --quiet "$work/remote.git" "$work/repo" 2>/dev/null
@@ -31,7 +31,7 @@ begin() { # test name: fresh remote and clone, default settings
   export HAS_CREDENTIALS=true COMMENT_BODY='' COMMENT_AT='' FAKE_PERMISSION=admin
   export BRANCH=factory/issue-7 MODE=plan MINUTES=1 MODEL='' MAX_BUDGET_USD='' CI_WORKFLOW=ci.yml ISSUE_TITLE='Issue title'
   export CLAUDE="$root/tests/bin/claude" CLAUDE_CODE_OAUTH_TOKEN=tok ANTHROPIC_API_KEY=''
-  unset FAKE_PR FAKE_NO_PR FAKE_NO_CI
+  unset FAKE_PR FAKE_NO_PR FAKE_NO_CI FAKE_CHECK FAKE_CHECKS
   echo '[{"ref":"refs/heads/main","object":{"sha":"mainsha"}}]' >"$FAKE/refs.json"
   echo '[]' >"$FAKE/comments.json"
   export GITHUB_EVENT_PATH="$FAKE/event.json"
@@ -39,7 +39,7 @@ begin() { # test name: fresh remote and clone, default settings
 }
 route() { bash "$root/actions/route/route.sh" >"$work/log" 2>&1; }
 agent() { bash "$root/actions/run-agent/run-agent.sh" >"$work/log" 2>&1; }
-publish() { ( cd "$work" && git clone --quiet remote.git pub && cd pub && bash "$root/actions/publish/publish.sh" ) >"$work/log" 2>&1; }
+publish() { ( cd "$work" && rm -rf pub && git clone --quiet remote.git pub && cd pub && bash "$root/actions/publish/publish.sh" ) >"$work/log" 2>&1; }
 planned() { # the branch and the plan comment exist
   echo '[{"ref":"refs/heads/factory/issue-7","object":{"sha":"plansha"}},{"ref":"refs/heads/factory/issue-77","object":{"sha":"othersha"}}]' >"$FAKE/refs.json"
   echo '[{"user":{"login":"github-actions[bot]"},"created_at":"2026-01-02T00:00:00Z","body":"x <!-- factory:plan abc123 -->"}]' >"$FAKE/comments.json"
@@ -130,6 +130,70 @@ check told has "$FAKE/comments.sent" "changed nothing"; check "no PR" [ ! -e "$F
 begin "someone pushed meanwhile"; MODE=build; FAKE_WORK="$BUILD $OK" agent
 git switch -q -c other "$START"; echo o >o.txt; git add .; git commit -qm o; git push -q origin HEAD:factory/issue-7; publish
 check kept is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"; check told has "$FAKE/comments.sent" "could not publish"
+
+# --- the plan's independent check
+begin "plan is checked against the issue"; FAKE_CHECK="echo 'Look at this <!-- factory:plan x -->' >\$OUT/check.md; echo evil >>docs/specs/issue-7/spec.md; $OK" FAKE_WORK="$PLAN $OK" agent; publish
+check shown has "$FAKE/comments.sent" "Look at this"; check "no false marker" lacks "$FAKE/comments.sent" "<!-- factory:plan x"
+check "plan unchanged" is "$(git -C "$work/remote.git" show factory/issue-7:docs/specs/issue-7/spec.md)" s
+check "cost of both" has "$FAKE/comments.sent" '$3.00'; check "read-only tools" lacks "$FAKE/claude.args.check" Bash
+begin "plan check fails"; FAKE_CHECK="exit 1" FAKE_WORK="$PLAN $OK" agent; publish
+check "plan still shown" has "$FAKE/comments.sent" "The plan"; check told has "$FAKE/comments.sent" "check did not finish"
+
+# --- checks before the code, and the proof
+# The stand-in project: code.txt holds the features, and tests/<name> holds "criterion<tab>word that has to be in it".
+project() {
+  mkdir -p .github/factory tests docs/specs/issue-7
+  printf '%s\n' 'while IFS=$(printf "\t") read -r id word; do grep -q "$word" code.txt && r=passed || r=failed; printf "%s\t%s\n" $r "$id x" >>"$2"; done < <(cat tests/issue7*)' >.github/factory/run-checks.sh
+  printf -- '- **AC-1** Gets new\n- **AC-2** Keeps code\n- **AC-3** Looks good\n' >docs/specs/issue-7/spec.md; echo d >docs/specs/issue-7/design.md; echo t >tests/old
+  git add .; git commit -qm project; git push -q origin HEAD:main HEAD:factory/issue-7; START=$(git rev-parse HEAD); MODE=build
+}
+verify() { # like the job: only when the agent job named the checks
+  CHECKS=$(sed -n 's/^checks=//p' "$GITHUB_OUTPUT" | tail -n 1); [ -n "$CHECKS" ] || return 0
+  ( cd "$work" && rm -rf ver && git clone -q remote.git ver && cd ver && CHECKS=$CHECKS bash "$root/actions/verify/verify.sh" ) >"$work/verify.log" 2>&1
+}
+whole() { agent; verify; publish; }
+KINDS='{"criteria":{"AC-1":{"kind":"new"},"AC-2":{"kind":"unchanged"},"AC-3":{"kind":"manual","how":"Open it"}}}'
+CHECKS_OK="printf 'AC-1\tnew\nAC-2\tcode\n' >tests/issue7; echo '$KINDS' >docs/specs/issue-7/checks.json; echo ready >\$OUT/status; $OK"
+no_pr() { check "no PR" [ ! -e "$FAKE/pr.sent" ]; }
+
+begin "proven build"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="$BUILD $OK" whole
+check PR has "$FAKE/pr.sent" "2 of 3 criteria proven by tests, 1 to check by hand"; check before has "$FAKE/pr.sent" "Gets new | Failed | Passed | Works now"
+check same has "$FAKE/pr.sent" "Keeps code | Passed | Passed | Still works"; check manual has "$FAKE/pr.sent" "Open it"; check comment has "$FAKE/comments.sent" "Works now"
+begin "feature does not work"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="${BUILD/new/other} $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "Does not work"; check pushed is "$(remote_tip factory/issue-7)" "$(git rev-parse HEAD)"
+begin "build breaks what worked"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="echo new >code.txt; git commit -qam x; echo ready >\$OUT/status; $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "Keeps code | Passed | Failed"
+begin "check that always passes"; project; FAKE_CHECKS="${CHECKS_OK/AC-1\\tnew/AC-1\\tcode}" FAKE_WORK="$BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "passed before the change too"
+begin "criterion without a check"; project; FAKE_CHECKS="${CHECKS_OK/AC-1\\tnew\\n/}" FAKE_WORK="$BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "check did not run"
+begin "criterion left off the list"; project; FAKE_CHECKS="${CHECKS_OK/\"AC-1\":{\"kind\":\"new\"\},/}" FAKE_WORK="$BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "No check"
+begin "build changes a check"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="printf 'AC-1\tcode\nAC-2\tcode\n' >tests/issue7; git commit -qam cheat; echo ready >\$OUT/status; $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "changed the checks"; check restored has <(git -C "$work/remote.git" show factory/issue-7:tests/issue7) new
+begin "verify refuses changed checks by itself"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="$BUILD $OK" agent
+printf 'AC-1\tcode\n' >tests/issue7; git commit -qam cheat; git bundle create -q "$OUT/factory.bundle" "$START..HEAD"; verify; publish
+no_pr; check told has "$FAKE/comments.sent" "they prove nothing"
+begin "checks that contain the feature"; project; FAKE_CHECKS="echo new >>code.txt; $CHECKS_OK" FAKE_WORK="touch \$FAKE/built; $BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "not a test: code.txt"; check "not built" [ ! -e "$FAKE/built" ]
+begin "checks that change an existing test"; project; FAKE_CHECKS="echo x >tests/old; $CHECKS_OK" FAKE_WORK="$BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "existing file: tests/old"
+begin "checks cannot be written"; project; FAKE_CHECKS="echo blocked >\$OUT/status; echo 'AC-1 contradicts AC-2' >\$OUT/comment.md; $OK" FAKE_WORK="touch \$FAKE/built; $BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" "AC-1 contradicts AC-2"; check "not built" [ ! -e "$FAKE/built" ]
+begin "verify job never reported"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="$BUILD $OK" agent; publish
+no_pr; check told has "$FAKE/comments.sent" "checks could not be run"
+begin "second build uses the same checks and compares with main"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="echo new >>code.txt; git commit -qam x; echo blocked >\$OUT/status; $OK" whole
+no_pr; git fetch -q; START=$(git rev-parse origin/factory/issue-7); rm "$OUT"/*; FAKE_CHECKS="touch \$FAKE/again" FAKE_WORK="echo more >>code.txt; git commit -qam y; echo ready >\$OUT/status; $OK" whole
+check "not rewritten" [ ! -e "$FAKE/again" ]; check proven has "$FAKE/pr.sent" "Gets new | Failed | Passed | Works now"
+begin "changed plan gets new checks"; project; FAKE_CHECKS=$CHECKS_OK FAKE_WORK="echo blocked >\$OUT/status; $OK" whole
+git fetch -q; git switch -q --detach origin/factory/issue-7; echo more >>docs/specs/issue-7/spec.md; git commit -qam replan; git push -q origin HEAD:factory/issue-7; START=$(git rev-parse HEAD)
+FAKE_CHECKS="echo >>tests/issue7b; $CHECKS_OK" FAKE_WORK="$BUILD $OK" agent
+check rewritten has "$FAKE/claude.args.checks" write-checks; check "both files kept" has docs/specs/issue-7/checks.json tests/issue7b; check "and the old" has docs/specs/issue-7/checks.json '"tests/issue7"'
+begin "everything is checked by hand"; project; sed -i 1,2d docs/specs/issue-7/spec.md; git commit -qam x; git push -q origin HEAD:main HEAD:factory/issue-7; START=$(git rev-parse HEAD)
+FAKE_CHECKS="echo '{\"criteria\":{\"AC-3\":{\"kind\":\"manual\",\"how\":\"Look\"}}}' >docs/specs/issue-7/checks.json; echo ready >\$OUT/status; $OK" FAKE_WORK="$BUILD $OK" whole
+check PR has "$FAKE/pr.sent" "0 of 1 criteria proven by tests, 1 to check by hand"
+begin "project without a check script"; MODE=build; FAKE_WORK="$BUILD $OK" whole
+check PR has "$FAKE/pr.sent" "Not proven"
 
 echo "$passed checks passed, $failures failed."
 [ "$failures" -eq 0 ]

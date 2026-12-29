@@ -16,6 +16,13 @@ runs:
         name: factory-result
         path: ${{ runner.temp }}/factory
 
+    # Only there for a finished build in a project that can run checks.
+    - uses: actions/download-artifact@v8
+      continue-on-error: true
+      with:
+        name: factory-proof
+        path: ${{ runner.temp }}/proof
+
     - shell: bash
       run: bash "$GITHUB_ACTION_PATH/publish.sh"
       env:
@@ -29,5 +36,6 @@ runs:
         ISSUE: ${{ github.event.issue.number }}
         ISSUE_TITLE: ${{ github.event.issue.title }}
         OUT: ${{ runner.temp }}/factory
+        PROOF: ${{ runner.temp }}/proof
         REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
