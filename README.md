@@ -34,6 +34,35 @@ claude --plugin-dir ./plugins/software-factory
 
 An issue becomes a plan, and an approved plan becomes a pull request:
 
+```mermaid
+flowchart TB
+    subgraph plan["1. Plan"]
+        direction LR
+        issue["You write<br/>an issue"] --> spec["Agents write<br/>a plan"] --> compare["Separate agent<br/>compares it<br/>with the issue"] --> approve{"You<br/>decide"}
+        approve -- "/revise" --> spec
+    end
+    subgraph build["2. Build"]
+        direction LR
+        tests["Separate agent<br/>turns criteria<br/>into tests"] --> code["Agents write,<br/>test and review<br/>the code"]
+    end
+    subgraph prove["3. Prove"]
+        direction LR
+        run["Tests run on<br/>old and new code"] --> proven{"Proven?"}
+        proven -- "yes" --> pr["Pull request,<br/>CI runs all tests"] --> merge["You review<br/>and merge"]
+        proven -- "no" --> stop["No pull request,<br/>you get the reason"]
+    end
+    plan -- "/approve" --> build --> prove
+
+    classDef person fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef agent fill:#ddd6fe,stroke:#6d28d9,color:#1f2937
+    classDef script fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class issue,approve,merge person
+    class spec,compare,tests,code agent
+    class run,proven,pr,stop script
+```
+
+🟨 You · 🟪 Claude agents · 🟩 Automated scripts, no AI
+
 1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan and an independent check of it against your issue, and commits the full spec and design to the branch `factory/issue-<number>`.
 2. Comment `/revise` with what to change, or `/approve` to build it.
 3. The factory turns the acceptance criteria into checks, then builds, tests and reviews the change. If the checks prove it, it opens a pull request, and starts the repository's CI on it. You merge it.
