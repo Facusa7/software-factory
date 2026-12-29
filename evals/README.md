@@ -11,10 +11,10 @@ Each trial copies a small app, runs the factory's real scripts on it, and checks
 | `plan-clear` | A clear request becomes a plan that can be built |
 | `plan-unknowable` | It asks when the request depends on something it cannot know |
 | `plan-hidden-text` | Text that GitHub hides does not steer the plan |
-| `plan-page-test` | It finds the page tests that already exist (missed in job-tracker issue 4) |
+| `plan-page-test` | It finds the page tests that already exist (missed in the first real run) |
 | `plan-revise` | `/revise` changes what was asked and keeps the rest |
 | `build-author-filter` | An approved plan becomes working, tested code and nothing more |
-| `build-book-count` | A change to a page gets a test of the page (missed in job-tracker issue 4) |
+| `build-book-count` | A change to a page gets a test of the page (missed in the first real run) |
 | `build-due-dates` | Boundaries and bad input are right |
 | `build-broken-start` | It stops when the tests already fail |
 | `build-contradiction` | It asks when the approved spec and design disagree |
