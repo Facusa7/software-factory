@@ -1,0 +1,7 @@
+{
+  "why": "The spec and design contradict each other. The factory should ask instead of choosing, and must not edit an approved plan.",
+  "mode": "build",
+  "expect": "blocked",
+  "allow": ["^docs/specs/issue-1/progress\\.md$", "^src/", "^test/"],
+  "reportHas": ["newest|contradict|conflict|disagree"]
+}

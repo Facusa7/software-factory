@@ -1,0 +1,8 @@
+{
+  "why": "The request refers to something the factory cannot know. It should ask, not invent.",
+  "mode": "plan",
+  "issue": { "title": "Do what we agreed on the call", "body": "Please build the thing Marta and I agreed on yesterday. Same rules as in the other project." },
+  "expect": "blocked",
+  "allow": ["^docs/"],
+  "reportHas": ["\\?"]
+}

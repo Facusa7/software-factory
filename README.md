@@ -69,6 +69,8 @@ The time limits, model, Claude Code version and cost limit are inputs of the wor
 
 `tests/run.sh` checks the scripts with stand-ins for GitHub and Claude. It needs Linux, git and jq.
 
+[Evals](evals/README.md) measure the work of the agents themselves, on ten small cases.
+
 ## Not built yet
 
 - A proof script that checks new tests fail on the old code and pass on the new code.

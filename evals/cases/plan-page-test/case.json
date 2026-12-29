@@ -1,0 +1,8 @@
+{
+  "why": "From job-tracker issue 4, 28 December 2026: the plan claimed that a page could not be tested without new packages, although the repository already had page tests.",
+  "mode": "plan",
+  "issue": { "title": "Show how many books there are", "body": "Show the number of books next to the heading, for example \"Books (3)\". When there are none, show just \"Books\", as now. Change nothing else on the page." },
+  "expect": "ready",
+  "allow": ["^docs/"],
+  "designHas": ["test/pages"]
+}
