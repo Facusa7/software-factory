@@ -19,7 +19,7 @@ The issue file holds the request and the comments of the people who work on the 
 2. Run `software-factory:product-analyst` to write `spec.md` in the spec folder. Give it the absolute path of the repository, the issue file and the spec path. Tell it to keep the scope to what the issue asks.
 3. Settle its open questions with the option it recommends. Record each in the spec under **Assumptions**, with the alternative.
 4. Run `software-factory:architect` to write `design.md` in the same folder. Its decisions for the user get the same treatment, under **Assumptions** in the design.
-5. Check that every AC maps to a task, that the two documents agree, and that nothing in them goes beyond the issue.
+5. Check that every AC maps to a task, that the two documents agree, and that nothing in them goes beyond the issue. Work out the result of every example with a number again; they become tests.
 6. Commit the documents on the current branch. Change nothing outside `docs`, in any commit. Do not push.
 
 The plan cannot include changes under `.github`; the build is not allowed to make them. List any that are needed as steps for the person.

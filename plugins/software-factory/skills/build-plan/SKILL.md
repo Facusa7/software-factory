@@ -18,7 +18,7 @@ Nobody can answer you during this run. Read [delivery-loop.md](../build-feature/
 If the spec folder has a `checks.json`, someone else has already turned the acceptance criteria into tests. Its `files` list says where they are, and `.github/factory/README.md` says how to run them. They run again without you when you are finished, and the work only counts if they pass.
 
 - Run them before you start and before you report. Every criterion marked `new` has to go from failing to passing.
-- Do not change those files or `checks.json`; a result that does is refused. If a check is wrong, report `blocked` and say why.
+- Do not change those files or `checks.json`; a result that does is refused. If a check is wrong, report `blocked`, say why, and write what is wrong and what it should be in `checks-wrong.md` in the output folder, so that they are written again. If the mistake is in the spec itself, do not write that file: say what to change with `/revise`.
 - They do not replace your own tests.
 
 ## Work

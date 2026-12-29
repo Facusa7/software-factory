@@ -2,6 +2,7 @@
 # Stands in for Claude. Like the real one, runs commands through Bash: $FAKE_WORK inside the checkout.
 case "$2" in
   *:check-plan*) as=.check work=${FAKE_CHECK:-} ;;
+  *:review-checks*) as=.review work=${FAKE_REVIEW:-'echo ready >$OUT/status; echo "{\"type\":\"result\"}"'} ;;
   *:write-checks*) as=.checks work=${FAKE_CHECKS:-} ;;
   *) as='' work=$FAKE_WORK ;;
 esac

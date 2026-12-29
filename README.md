@@ -74,7 +74,7 @@ Work on an issue always continues from its branch. To start over from the curren
 ### How a result is proven
 
 - **The plan against your issue.** An agent that did not write the plan compares the two, and lists what is missing, added or untrue. You decide, because only you know what you meant.
-- **The code against the plan.** Before any code exists, another agent turns each acceptance criterion into a test of the running application. The agents that write the code cannot change those tests. A separate job runs them on the old and the new code. New behaviour has to fail before and pass after, and behaviour that should stay has to pass both times.
+- **The code against the plan.** Before any code exists, another agent turns each acceptance criterion into a test of the running application. A third agent works out every expected result again, and a script tries the tests on the old code; a build only starts when every criterion has a good one. The agents that write the code cannot change those tests. A separate job runs them on the old and the new code. New behaviour has to fail before and pass after, and behaviour that should stay has to pass both times.
 - **The rest is yours.** Criteria that a test cannot judge are listed for you to check by hand, with screenshots where the project can take them.
 
 The pull request shows the result for each criterion. A build that is not proven does not get one. If the plan misunderstood you, the tests prove the wrong thing, so read the plan before you approve it.

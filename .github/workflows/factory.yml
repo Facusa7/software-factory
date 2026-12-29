@@ -20,7 +20,7 @@ on:
         type: number
         default: 30
       build-minutes:
-        description: At most 150, because the job around it stops at 210 and also sets up and writes checks.
+        description: At most 150, because the job around it stops at 330 and also sets up, and writes and tries the checks.
         type: number
         default: 120
       max-budget-usd:
@@ -61,7 +61,7 @@ jobs:
     needs: route
     if: needs.route.outputs.mode != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 210
+    timeout-minutes: 330
     permissions:
       contents: read
       issues: read

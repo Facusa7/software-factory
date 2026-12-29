@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the factory's skills without a person present, then collects their commits and report in OUT.
 # A plan is written, then checked against the issue in a separate session. For a build, a separate
-# session first writes the checks that decide whether it worked. This script starts those sessions
+# session first writes the checks that decide whether it worked, and another one reviews them. This script starts those sessions
 # itself, so that the agents who do the work cannot leave them out.
 # The result is input for the verify and publish jobs, which do their own checks.
 set -uo pipefail
@@ -81,56 +81,127 @@ read_status() {
 all_tools="Agent,Bash,Edit,Glob,Grep,Read,Skill,WebFetch,WebSearch,Write"
 checks=
 
-# Writes the checks and commits them. Sets checks to that commit, or reason or status when it can't.
+# Writes the checks, has them examined, and commits them. Sets checks to that commit, or reason or
+# status when it can't. A wrong test fails before the code exists just like a good one, so without this
+# it would only be found after the build.
 write_checks() {
-  local before files file earlier planned
+  local before earlier planned round
   before=$(git rev-parse HEAD)
   checks=$(git log -1 --format=%H -- "$spec/checks.json")
   planned=$(git log -1 --format=%H -- "$spec/spec.md" "$spec/design.md")
-  if [ -n "$checks" ] && git merge-base --is-ancestor "$planned" "$checks"; then
+  if [ -n "$checks" ] && git merge-base --is-ancestor "$planned" "$checks" && ! jq -e .rejected "$spec/checks.json" >/dev/null; then
     echo "Using the checks that were already written for this plan."
     return
   fi
   checks=
   earlier=$(jq -r '.files[]?' "$spec/checks.json" 2>/dev/null)
+  # What an earlier build found wrong with them, if that is why they are written again.
+  jq -r '.rejected // empty' "$spec/checks.json" >"$OUT/review.md" 2>/dev/null
 
-  session -checks 30 "Bash,Edit,Glob,Grep,Read,Write" "write-checks $spec $ISSUE $OUT"
+  for round in 1 2 3; do
+    write_round "$round"
+    if [ -n "$reason" ] || [ "$status" = blocked ]; then break; fi
+    if [ ! -s "$OUT/review.md" ]; then
+      : >"$OUT/status"
+      : >"$OUT/comment.md"
+      return
+    fi
+    echo "Problems with the checks, round $round:"
+    cat "$OUT/review.md"
+  done
+
+  git reset --quiet --hard "$before"
+  checks=
+  [ "$status" != blocked ] || [ -n "$reason" ] || return 0
+  if [ -z "$reason" ]; then
+    reason="The tests for this plan still have problems after three attempts."
+    cp "$OUT/review.md" "$OUT/comment.md"
+  fi
+  reason="Nothing was built, because there are no good tests for this plan yet. $reason"
+}
+
+# One attempt. Leaves what is wrong with it in review.md, which the next attempt reads.
+write_round() {
+  local files file minutes=30
+  [ "$1" = 1 ] || minutes=15
+  : >"$OUT/status"
+  session "-checks-$1" "$minutes" "Bash,Edit,Glob,Grep,Read,Write" "write-checks $spec $ISSUE $OUT"
   read_status
   # Take the files whether or not they were committed.
   git reset --quiet --soft "$before"
   git add --all
-  if [ -n "$reason" ] || [ "$status" = blocked ]; then
-    git reset --quiet --hard "$before"
-    [ -z "$reason" ] || reason="The checks for this plan could not be written, so nothing was built. $reason"
-    return
-  fi
+  if [ -n "$reason" ] || [ "$status" = blocked ]; then return; fi
 
   files=$(git -c core.quotepath=off diff --cached --name-only --no-renames "$before" -- ':(exclude)'"$spec/checks.json")
   while read -r file; do
     [ -n "$file" ] || continue # every criterion is checked by hand
     if ! grep -qE '(^|/)tests?/' <<<"$file"; then
-      reason="The checks for this plan changed a file that is not a test: $file."
+      reason="The checks changed a file that is not a test: $file."
     elif git cat-file -e "$before:$file" 2>/dev/null && ! grep -qxF "$file" <<<"$earlier"; then
-      reason="The checks for this plan changed an existing file: $file."
+      reason="The checks changed an existing file: $file."
     fi
   done <<<"$files"
   jq -e '.criteria | type == "object" and length > 0' "$spec/checks.json" >/dev/null 2>&1 ||
-    reason="The checks for this plan have no valid checks.json."
-  if [ -n "$reason" ]; then
-    git reset --quiet --hard "$before"
-    reason="$reason Nothing was built."
+    reason="There is no valid checks.json."
+  if [ -n "$reason" ]; then # the writer can still put this right
+    echo "- $reason Undo that." >"$OUT/review.md"
+    reason=
     return
   fi
 
   # Everything the checks consist of, so that the build can be stopped from changing it.
   files=$(while read -r file; do [ ! -f "$file" ] || printf '%s\n' "$file"; done <<<"$files"$'\n'"$earlier")
-  jq --arg files "$files" '.files = ($files | split("\n") | map(select(. != "")) | unique)' "$spec/checks.json" >"$OUT/checks.json" &&
+  jq --arg files "$files" 'del(.rejected) | .files = ($files | split("\n") | map(select(. != "")) | unique)' "$spec/checks.json" >"$OUT/checks.json" &&
     cp "$OUT/checks.json" "$spec/checks.json"
   git add --all
   git commit --quiet --no-verify -m "Add checks for the plan of issue $ISSUE"
   checks=$(git rev-parse HEAD)
+
+  try_checks
   : >"$OUT/status"
-  : >"$OUT/comment.md"
+  # A later round looks at what the one before it asked for.
+  [ "$1" = 1 ] || cp "$OUT/review.md" "$OUT/earlier-review.md"
+  : >"$OUT/review.md"
+  : >"$OUT/notes.md"
+  session "-review-$1" 10 "Glob,Grep,Read,Write" "review-checks $spec $OUT"
+  # The reviewer can write files, but nothing it does may end up in the result.
+  git reset --quiet --hard "$checks"
+  git clean --quiet --force -d
+  status=$(head -n 1 "$OUT/status" | tr -d '[:space:]')
+  if [ -n "$reason" ]; then
+    reason="They could not be reviewed. $reason"
+    return
+  fi
+  case "$status" in
+    ready) : >"$OUT/review.md" ;;
+    fix) [ -s "$OUT/review.md" ] || reason="The reviewer rejected them without saying why." ;;
+    blocked) return ;;
+    *) reason="The review ended without a verdict." ;;
+  esac
+  cat "$OUT/early.md" >>"$OUT/review.md"
+}
+
+# Runs the checks on the code from before any build of this issue, as the verify job will do later.
+try_checks() {
+  local work base files
+  work=$(mktemp -d)
+  base=$(git merge-base "origin/${DEFAULT_BRANCH:-main}" "$before" 2>/dev/null) || base=$before
+  git show "$before:.github/factory/run-checks.sh" >"$work/run-checks.sh"
+  cp "$spec/spec.md" "$spec/checks.json" "$work"
+  : >"$work/before.tsv"
+  mapfile -t files < <(jq -r '.files[]' "$spec/checks.json")
+  if [ "${#files[@]}" -gt 0 ]; then
+    git checkout --quiet --force --detach "$base"
+    git clean --quiet --force -d
+    git checkout --quiet "$checks" -- "${files[@]}"
+    env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN timeout 20m \
+      bash "$work/run-checks.sh" "$ISSUE" "$work/before.tsv" >"$OUT/errors-try.log" 2>&1 || echo "Trying the checks ended with $?."
+    git reset --quiet --hard
+    git clean --quiet --force -d
+    git checkout --quiet --force "$BRANCH"
+  fi
+  node "$plugin/../../actions/verify/early.mjs" "$work" >"$OUT/early.md" ||
+    echo "- The checks could not be compared with the spec." >>"$OUT/early.md"
 }
 
 # Puts back checks that the build changed. The next run would otherwise take them for the real ones.
@@ -145,6 +216,15 @@ restore_checks() {
   [ -n "$reason" ] || reason="The build changed the checks that were written for this plan. They have been put back, so the result has to be tested again."
 }
 
+# A build that finds the checks wrong says so in a file. The next /approve then has them written again.
+reject_checks() {
+  [ -n "$checks" ] && [ "$status" = blocked ] && [ -s "$OUT/checks-wrong.md" ] || return 0
+  jq --rawfile why "$OUT/checks-wrong.md" '.rejected = $why' "$spec/checks.json" >"$OUT/checks.json" &&
+    cp "$OUT/checks.json" "$spec/checks.json"
+  git commit --quiet --no-verify -m "Mark the checks for issue $ISSUE as wrong" -- "$spec/checks.json"
+  printf '\n\nThe next "/approve" has the tests written and reviewed again.\n' >>"$OUT/comment.md"
+}
+
 reason=
 status=
 if [ "$MODE" = plan ]; then
@@ -157,6 +237,10 @@ else
     session "" "$MINUTES" "$all_tools" "build-plan $spec $OUT"
     read_status
     restore_checks
+    reject_checks
+    if [ -s "$OUT/notes.md" ]; then
+      printf '\n\n## What the tests do not cover\n\n%s\n' "$(head -c 5000 "$OUT/notes.md")" >>"$OUT/comment.md"
+    fi
   fi
 fi
 
