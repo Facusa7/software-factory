@@ -21,7 +21,8 @@ trap 'stop "The factory could not publish its result."' ERR
 [ -f "$OUT/status" ] || stop "The run broke before the agents could report anything."
 status=$(head -n 1 "$OUT/status" | tr -d '[:space:]')
 # Hidden markers are how this workflow recognises its own plans, so agents may not write them.
-report=$(sed 's/<!--/\&lt;!--/g' "$OUT/comment.md")
+clean() { sed 's/<!--/\&lt;!--/g' "$1"; }
+report=$(clean "$OUT/comment.md")
 title=$(head -n 1 "$OUT/title" | tr -d '\r' | cut -c 1-200)
 [ -n "$title" ] || title="$ISSUE_TITLE"
 
@@ -52,8 +53,17 @@ if [ "$MODE" = plan ]; then
     git cat-file -e "$tip:$spec/$file.md" 2>/dev/null || stop "The planning run did not write \`$spec/$file.md\`, so nothing was pushed."
   done
   git push --quiet origin "$tip:refs/heads/$BRANCH"
+  if [ -s "$OUT/check.md" ]; then
+    check=$(clean "$OUT/check.md" | head -c 10000)
+  else
+    check="The independent check did not finish. Compare the plan with your issue yourself."
+  fi
   cat >"$message" <<END
-$(head -c 55000 <<<"$report")
+$(head -c 45000 <<<"$report")
+
+## Does this match your issue?
+
+$check
 
 ---
 
@@ -72,8 +82,26 @@ fi
 # These run by themselves, in CI or when someone opens the repository in Claude Code.
 ! changed .github .claude .mcp.json || stop "The agents changed automation files (\`.github\`, \`.claude\` or \`.mcp.json\`). Those need a person, so nothing was pushed. The commits are in the run's \`factory-result\` file."
 
+# A build only counts as finished when the verify job has proven it.
+proof=
+if [ "$status" = ready ]; then
+  if ! git cat-file -e "$START:.github/factory/run-checks.sh" 2>/dev/null; then
+    proof="**Not proven.** This repository has no \`.github/factory/run-checks.sh\`, so the result rests on the report above."
+  elif [ -s "$PROOF/proof.md" ] && [ -f "$PROOF/verdict" ]; then
+    proof=$(clean "$PROOF/proof.md" | head -c 20000)
+    [ "$(head -n 1 "$PROOF/verdict")" = proven ] || status=unproven
+  else
+    proof="The checks could not be run."
+    status=unproven
+  fi
+  report=$(printf '%s\n\n## Proof\n\n%s' "$(head -c 35000 <<<"$report")" "$proof")
+fi
+
 [ "$tip" = "$START" ] || git push --quiet origin "$tip:refs/heads/$BRANCH"
 
+if [ "$status" = unproven ]; then
+  report=$(printf 'The agents reported success, but the checks do not confirm it. See **Proof** below.\n\n%s' "$report")
+fi
 if [ "$status" != ready ]; then
   printf '**The build is not finished,** so there is no new pull request.\n\n%s\n\nThe work so far is on [`%s`](%s/tree/%s). [Look at the run](%s).\n\nComment `/approve` to continue from there, or `/revise` with what to change in the plan.\n' \
     "$(head -c 55000 <<<"$report")" "$BRANCH" "$REPO_URL" "$BRANCH" "$RUN_URL" >"$message"
@@ -98,5 +126,5 @@ fi
 tests="The tests are running on it now."
 gh workflow run "$CI_WORKFLOW" --repo "$REPO" --ref "$BRANCH" ||
   tests="**The tests did not start.** Run \`$CI_WORKFLOW\` on \`$BRANCH\` by hand before merging."
-printf 'Built: %s\n\n%s Merge only if they pass.\n' "$pr" "$tests" >"$message"
+printf 'Built: %s\n\n%s\n\n%s Merge only if they pass.\n' "$pr" "$proof" "$tests" >"$message"
 comment

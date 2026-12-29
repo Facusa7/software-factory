@@ -11,6 +11,10 @@ inputs:
   github-token: { required: true, description: Read-only token used to fetch the issue }
   claude-code-oauth-token: { required: false, description: Claude subscription token, default: "" }
   anthropic-api-key: { required: false, description: Claude API key, default: "" }
+outputs:
+  checks:
+    description: Commit with the checks for a finished build, or empty
+    value: ${{ steps.run.outputs.checks }}
 runs:
   using: composite
   steps:
@@ -32,6 +36,7 @@ runs:
         VERSION: ${{ inputs.claude-version }}
 
     - name: Run Claude
+      id: run
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/run-agent.sh"
       env:
@@ -55,6 +60,7 @@ runs:
           ${{ runner.temp }}/factory/status
           ${{ runner.temp }}/factory/title
           ${{ runner.temp }}/factory/comment.md
+          ${{ runner.temp }}/factory/check.md
           ${{ runner.temp }}/factory/factory.bundle
         retention-days: 14
 
@@ -64,6 +70,6 @@ runs:
         name: factory-transcript
         overwrite: true
         path: |
-          ${{ runner.temp }}/factory/transcript.jsonl
-          ${{ runner.temp }}/factory/errors.log
+          ${{ runner.temp }}/factory/transcript*.jsonl
+          ${{ runner.temp }}/factory/errors*.log
         retention-days: 14

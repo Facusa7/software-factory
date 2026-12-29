@@ -1,0 +1,38 @@
+name: Prove a factory result
+description: Runs the checks for an issue on the code before and after the change, and compares.
+inputs:
+  start: { required: true, description: Commit the agents started from }
+  checks: { required: true, description: Commit that added the checks }
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: factory-result
+        path: ${{ runner.temp }}/factory
+
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/verify.sh"
+      env:
+        START: ${{ inputs.start }}
+        CHECKS: ${{ inputs.checks }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        ISSUE: ${{ github.event.issue.number }}
+        OUT: ${{ runner.temp }}/factory
+        PROOF: ${{ runner.temp }}/proof
+        FACTORY_SCREENSHOTS: ${{ runner.temp }}/screenshots
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: factory-proof
+        overwrite: true
+        path: ${{ runner.temp }}/proof
+        retention-days: 14
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: factory-screenshots
+        overwrite: true
+        path: ${{ runner.temp }}/screenshots
+        if-no-files-found: ignore
+        retention-days: 14

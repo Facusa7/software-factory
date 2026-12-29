@@ -34,13 +34,21 @@ claude --plugin-dir ./plugins/software-factory
 
 An issue becomes a plan, and an approved plan becomes a pull request:
 
-1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan, and commits the full spec and design to the branch `factory/issue-<number>`.
+1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan and an independent check of it against your issue, and commits the full spec and design to the branch `factory/issue-<number>`.
 2. Comment `/revise` with what to change, or `/approve` to build it.
-3. The factory builds, tests and reviews the change, opens a pull request, and starts the repository's CI on it. You merge it.
+3. The factory turns the acceptance criteria into checks, then builds, tests and reviews the change. If the checks prove it, it opens a pull request, and starts the repository's CI on it. You merge it.
 
-If a build cannot finish, it says why and keeps its work on the branch. `/approve` continues from there.
+If a build cannot finish or is not proven, it says why and keeps its work on the branch. `/approve` continues from there.
 
 Work on an issue always continues from its branch. To start over from the current default branch, for example after merging, delete `factory/issue-<number>` first.
+
+### How a result is proven
+
+- **The plan against your issue.** An agent that did not write the plan compares the two, and lists what is missing, added or untrue. You decide, because only you know what you meant.
+- **The code against the plan.** Before any code exists, another agent turns each acceptance criterion into a test of the running application. The agents that write the code cannot change those tests. A separate job runs them on the old and the new code. New behaviour has to fail before and pass after, and behaviour that should stay has to pass both times.
+- **The rest is yours.** Criteria that a test cannot judge are listed for you to check by hand, with screenshots where the project can take them.
+
+The pull request shows the result for each criterion. A build that is not proven does not get one. If the plan misunderstood you, the tests prove the wrong thing, so read the plan before you approve it.
 
 ### Set up a repository
 
@@ -51,6 +59,7 @@ Work on an issue always continues from its branch. To start over from the curren
 5. Add these files to its default branch:
    - `.github/workflows/factory.yml`, which calls [the workflow here](.github/workflows/factory.yml). job-tracker has an example.
    - `.github/actions/factory-setup/action.yml`, which installs what the build and tests need.
+   - `.github/factory/run-checks.sh` and a `README.md` next to it, which run the checks for one issue and explain how to write them. Without the script, results are marked as not proven. A branch from before you added it has to be updated first.
    - A CI workflow with a `workflow_dispatch` trigger, named `ci.yml` or passed as `ci-workflow`.
 
 The time limits, model, Claude Code version and cost limit are inputs of the workflow.
@@ -58,8 +67,8 @@ The time limits, model, Claude Code version and cost limit are inputs of the wor
 ### What protects the repository
 
 - Only people with write access can start a run, and only their comments reach the planning agents. The text of the issue itself always does, so read an issue someone else wrote before you label it. Builds see only the approved plan.
-- The agents run in a job that cannot write to GitHub. A second job, which runs no agent and none of their code, checks the commits and pushes them.
-- A plan can only change `docs`. A build cannot change the approved plan, `.github`, `.claude` or `.mcp.json`.
+- The agents run in a job that cannot write to GitHub. Another job, which runs no agent and none of their code, checks the commits and pushes them.
+- A plan can only change `docs`. A build cannot change the approved plan, the checks for it, `.github`, `.claude` or `.mcp.json`.
 - An approval only counts for the spec and design that the last plan comment linked to.
 - The factory never merges.
 
@@ -71,6 +80,5 @@ The time limits, model, Claude Code version and cost limit are inputs of the wor
 
 ## Not built yet
 
-- A proof script that checks new tests fail on the old code and pass on the new code.
 - Fixing a pull request when its CI fails or a reviewer asks for changes.
 - Issue triage, automatic reviews of other pull requests, and a weekly summary.
