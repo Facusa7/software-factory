@@ -1,31 +1,11 @@
 // Compares the results of the checks before and after the change with the criteria in the spec.
 // Usage: node proof.mjs <work folder> <proof folder> <number of screenshots> <changed test files>
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readWork } from './criteria.mjs';
 
 const [work, proof, screenshots, helpers] = process.argv.slice(2);
-const read = name => readFileSync(join(work, name), 'utf8');
-
-/** Lines of "passed<tab>name" or "failed<tab>name", by the criteria that the name mentions. */
-function results(name) {
-  const byCriterion = new Map();
-  for (const line of read(name).split('\n').filter(Boolean)) {
-    const [outcome, ...rest] = line.split('\t');
-    for (const [, number] of rest.join(' ').matchAll(/(?<![A-Za-z])AC[-_ ]?(\d+)/gi)) {
-      const id = `AC-${Number(number)}`;
-      byCriterion.set(id, [...(byCriterion.get(id) ?? []), outcome === 'passed']);
-    }
-  }
-  return id => {
-    const outcomes = byCriterion.get(id);
-    return outcomes ? (outcomes.every(Boolean) ? 'Passed' : 'Failed') : 'Did not run';
-  };
-}
-
-const criteria = new Map();
-for (const [, id, text] of read('spec.md').matchAll(/^\s*(?:[-*|]\s+|#+\s+|\d+\.\s+)?\*{0,2}(AC-\d+)\b[:.]?\*{0,2}[:.]?\s*(.*)$/gm))
-  if (!criteria.has(id)) criteria.set(id, text);
-const kinds = JSON.parse(read('checks.json')).criteria ?? {};
+const { criteria, kinds, results } = readWork(work);
 const before = results('before.tsv'), after = results('after.tsv');
 
 const cell = text => String(text).replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
