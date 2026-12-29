@@ -17,7 +17,7 @@ Both follow the same [delivery loop](plugins/software-factory/skills/build-featu
 
 ## Install
 
-This repository is private, so git must already be signed in to GitHub with access to it. In Claude Code:
+In Claude Code:
 
 ```
 /plugin marketplace add Facusa7/software-factory
@@ -33,6 +33,35 @@ claude --plugin-dir ./plugins/software-factory
 ## Run it from GitHub
 
 An issue becomes a plan, and an approved plan becomes a pull request:
+
+```mermaid
+flowchart TB
+    subgraph plan["1. Plan"]
+        direction LR
+        issue["You write<br/>an issue"] --> spec["Agents write<br/>a plan"] --> compare["Separate agent<br/>compares it<br/>with the issue"] --> approve{"You<br/>decide"}
+        approve -- "/revise" --> spec
+    end
+    subgraph build["2. Build"]
+        direction LR
+        tests["Separate agent<br/>turns criteria<br/>into tests"] --> code["Agents write,<br/>test and review<br/>the code"]
+    end
+    subgraph prove["3. Prove"]
+        direction LR
+        run["Tests run on<br/>old and new code"] --> proven{"Proven?"}
+        proven -- "yes" --> pr["Pull request,<br/>CI runs all tests"] --> merge["You review<br/>and merge"]
+        proven -- "no" --> stop["No pull request,<br/>you get the reason"]
+    end
+    plan -- "/approve" --> build --> prove
+
+    classDef person fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef agent fill:#ddd6fe,stroke:#6d28d9,color:#1f2937
+    classDef script fill:#bbf7d0,stroke:#15803d,color:#1f2937
+    class issue,approve,merge person
+    class spec,compare,tests,code agent
+    class run,proven,pr,stop script
+```
+
+🟨 You · 🟪 Claude agents · 🟩 Automated scripts, no AI
 
 1. Add the label `factory` to an issue, or comment `/plan`. The factory replies with a plan and an independent check of it against your issue, and commits the full spec and design to the branch `factory/issue-<number>`.
 2. Comment `/revise` with what to change, or `/approve` to build it.
@@ -52,15 +81,57 @@ The pull request shows the result for each criterion. A build that is not proven
 
 ### Set up a repository
 
-1. In this repository, open Settings > Actions > General > Access, and allow access from repositories you own.
-2. In the other repository, under Settings > Actions > General > Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests". Without it, the factory gives you a link to open the pull request yourself.
-3. Add one Actions secret there: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses your subscription) or `ANTHROPIC_API_KEY`. If both exist, the API key is used.
-4. Create the label `factory`.
-5. Add these files to its default branch:
-   - `.github/workflows/factory.yml`, which calls [the workflow here](.github/workflows/factory.yml). job-tracker has an example.
+1. In the repository that will use the factory, under Settings > Actions > General > Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests". Without it, the factory gives you a link to open the pull request yourself.
+2. Add one Actions secret there: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, uses your subscription) or `ANTHROPIC_API_KEY`. If both exist, the API key is used.
+3. Create the label `factory`.
+4. Add these files to its default branch:
+   - `.github/workflows/factory.yml`, which calls [the workflow here](.github/workflows/factory.yml). See the example below.
    - `.github/actions/factory-setup/action.yml`, which installs what the build and tests need.
    - `.github/factory/run-checks.sh` and a `README.md` next to it, which run the checks for one issue and explain how to write them. Without the script, results are marked as not proven. A branch from before you added it has to be updated first.
    - A CI workflow with a `workflow_dispatch` trigger, named `ci.yml` or passed as `ci-workflow`.
+
+`.github/workflows/factory.yml`:
+
+```yaml
+# Label an issue "factory" to get a plan as a comment, then answer with /approve or /revise.
+name: Factory
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  factory:
+    if: >-
+      github.event.issue.state == 'open' && !github.event.issue.pull_request && (
+        github.event.label.name == 'factory' ||
+        startsWith(github.event.comment.body, '/plan') ||
+        startsWith(github.event.comment.body, '/revise') ||
+        startsWith(github.event.comment.body, '/approve')
+      )
+    # One run at a time for each issue. Here and not at the top, so that ordinary comments, which
+    # are skipped by the condition above, cannot replace a command that is waiting.
+    concurrency:
+      group: factory-${{ github.event.issue.number }}
+      cancel-in-progress: false
+      # Without this, a new command replaces one that is already waiting.
+      queue: max
+    permissions:
+      actions: write
+      contents: write
+      issues: write
+      pull-requests: write
+    uses: Facusa7/software-factory/.github/workflows/factory.yml@main
+    secrets:
+      claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+This runs whatever is on `main` here, with your secret and write access to your repository. To decide for yourself when it changes, use a fork, and replace `Facusa7/software-factory` with its name in your workflow and in the fork's own `factory.yml`.
 
 The time limits, model, Claude Code version and cost limit are inputs of the workflow.
 
@@ -73,6 +144,8 @@ The time limits, model, Claude Code version and cost limit are inputs of the wor
 - The factory never merges.
 
 **What it does not protect:** commands that run during a plan or build, including code from packages, could find the Claude credential if they looked for it. So can anyone with write access, by adding a workflow of their own. Claude Code can isolate commands completely, but that blocks Docker, which integration tests need. Use a credential you can revoke, and for an API key, set a spending limit.
+
+In a public repository, other people can also read the run logs and download what the agents did, including full transcripts.
 
 ### Tests
 
