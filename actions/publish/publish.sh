@@ -8,7 +8,7 @@ message=$(mktemp)
 # GitHub refuses comments over 65,536 characters.
 comment() {
   head -c 60000 "$message" >"$message.cut"
-  gh issue comment "$ISSUE" --repo "$REPO" --body-file "$message.cut" >/dev/null
+  gh issue comment "$THREAD" --repo "$REPO" --body-file "$message.cut" >/dev/null
 }
 stop() {
   trap - ERR
@@ -85,19 +85,27 @@ if [ "$status" = ready ]; then
 fi
 export NO_PROOF
 if [ "$status" = ready ]; then report=$(layout build); else report=$(layout unfinished); fi
-
-[ "$tip" = "$START" ] || git push --quiet origin "$tip:refs/heads/$BRANCH"
-
 if [ "$status" = unproven ]; then
   report=$(printf 'The agents reported success, but the checks do not confirm it.\n\n%s' "$report")
 fi
+
+# Unlike an unfinished build, an unfinished fix would end up in a pull request that can be merged.
+if [ "$MODE" = fix ] && [ "$status" != ready ]; then
+  printf '**The fix is not finished,** so this pull request has not changed.\n\n%s\n\n[Look at the run](%s). Comment `/fix` with an answer or a correction to try again.\n' \
+    "$(head -c 55000 <<<"$report")" "$RUN_URL" >"$message"
+  comment
+  exit 0
+fi
+
+[ "$tip" = "$START" ] || git push --quiet origin "$tip:refs/heads/$BRANCH"
+
 if [ "$status" != ready ]; then
   printf '**The build is not finished,** so there is no new pull request.\n\n%s\n\nThe work so far is on [`%s`](%s/tree/%s). [Look at the run](%s).\n\nComment `/approve` to continue from there, or `/revise` with what to change in the plan.\n' \
     "$(head -c 55000 <<<"$report")" "$BRANCH" "$REPO_URL" "$BRANCH" "$RUN_URL" >"$message"
   comment
   exit 0
 fi
-[ "$tip" != "$START" ] || stop "The build reported success but changed nothing."
+[ "$tip" != "$START" ] || stop "The $MODE reported success but changed nothing."
 
 pr=$(gh pr list --repo "$REPO" --head "$BRANCH" --base "$DEFAULT_BRANCH" --state open \
   --json url,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].url // empty')
@@ -122,5 +130,7 @@ if [ -n "$opened" ]; then
 else
   summary=$report # the description of the earlier pull request does not have it
 fi
-printf 'Built: %s\n\n%s\n\n%s Merge only if they pass.\n' "$pr" "$summary" "$tests" >"$message"
+what="Built: $pr"
+[ "$MODE" != fix ] || what="**Fixed.** This result replaces the one in the description."
+printf '%s\n\n%s\n\n%s Merge only if they pass.\n' "$what" "$summary" "$tests" >"$message"
 comment

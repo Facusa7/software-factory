@@ -1,7 +1,9 @@
 name: Publish a factory result
 description: Checks the agents' commits, pushes them, and reports on the issue.
 inputs:
-  mode: { required: true, description: plan or build }
+  mode: { required: true, description: plan, build or fix }
+  issue: { required: true, description: Number of the issue }
+  thread: { required: true, description: Number of the issue or pull request to answer on }
   branch: { required: true, description: Branch to push }
   start: { required: true, description: Commit the agents started from }
   ci-workflow: { required: true, description: Workflow to start on the pushed branch }
@@ -23,6 +25,13 @@ runs:
         name: factory-proof
         path: ${{ runner.temp }}/proof
 
+    # Only there for a proven result.
+    - uses: actions/download-artifact@v8
+      continue-on-error: true
+      with:
+        name: factory-check
+        path: ${{ runner.temp }}/check
+
     - shell: bash
       run: bash "$GITHUB_ACTION_PATH/publish.sh"
       env:
@@ -33,9 +42,11 @@ runs:
         CI_WORKFLOW: ${{ inputs.ci-workflow }}
         REPO: ${{ github.repository }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        ISSUE: ${{ github.event.issue.number }}
+        ISSUE: ${{ inputs.issue }}
+        THREAD: ${{ inputs.thread }}
         ISSUE_TITLE: ${{ github.event.issue.title }}
         OUT: ${{ runner.temp }}/factory
         PROOF: ${{ runner.temp }}/proof
+        CHECK: ${{ runner.temp }}/check
         REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for Claude. Like the real one, runs commands through Bash: $FAKE_WORK inside the checkout.
 case "$2" in
+  *:check-build*) as=.final work=${FAKE_FINAL:-} ;;
   *:check-plan*) as=.check work=${FAKE_CHECK:-} ;;
   *:review-checks*) as=.review work=${FAKE_REVIEW:-'echo ready >$OUT/status; echo "{\"type\":\"result\"}"'} ;;
   *:write-checks*) as=.checks work=${FAKE_CHECKS:-} ;;

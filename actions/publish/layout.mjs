@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { readCriteria } from '../verify/criteria.mjs';
 
 const [mode, specFile] = process.argv.slice(2);
-const { OUT, PROOF = '', NO_PROOF = '' } = process.env;
+const { OUT, PROOF = '', NO_PROOF = '', CHECK = '' } = process.env;
 
 function read(file, max = 10000) {
   let text;
@@ -18,6 +18,8 @@ function read(file, max = 10000) {
 }
 const words = text => text.split(/\s+/).filter(Boolean).length;
 const fold = (title, text) => text && `<details>\n<summary>${title}</summary>\n\n${text}\n\n</details>`;
+// Does not hide a problem that the first line leaves out.
+const compared = (title, text) => /\*\*(Missing|Not true)\b/i.test(text) ? text : fold(title, text);
 const join2 = parts => parts.filter(Boolean).join('\n\n');
 
 /** Splits after whole paragraphs or list items. What does not fit is returned, never dropped. */
@@ -39,7 +41,9 @@ const longer = rest => rest && '*This summary is longer than it should be. The r
 
 const out = name => read(join(OUT, name));
 const proof = (name, max) => PROOF && read(join(PROOF, name), max);
-const cost = out('cost') && `Estimated cost: $${out('cost')}`;
+const check = name => CHECK && read(join(CHECK, name));
+const spent = check('cost') || out('cost');
+const cost = spent && `Estimated cost: $${spent}`;
 const criteria = specFile ? readCriteria(read(specFile, 60000)) : new Map();
 
 if (mode === 'headline') {
@@ -48,12 +52,11 @@ if (mode === 'headline') {
   // More to decide on when more is agreed.
   const [summary, rest] = split(out('comment.md'), Math.min(400, Math.max(150, criteria.size * 20)));
   const [verdict, ...more] = out('check.md').split(/\n\s*\n/);
-  const check = more.join('\n\n');
+  const comparison = more.join('\n\n');
   console.log(join2([
     summary, longer(rest),
     verdict ? `**Compared with your issue:** ${verdict}` : '**The independent check did not finish.** Compare the plan with your issue yourself.',
-    // Do not hide a problem that the first line leaves out.
-    /\*\*(Missing|Not true)\b/i.test(check) ? check : fold('The comparison', check),
+    compared('The comparison', comparison),
     fold('The rest of the summary', rest),
     fold(`What will be tested (${criteria.size})`, [...criteria].map(([id, text]) => `- **${id}** ${text}`).join('\n').slice(0, 20000)),
     cost,
@@ -62,11 +65,17 @@ if (mode === 'headline') {
   const done = mode === 'build';
   // The reason why a build is unfinished is never folded.
   const [summary, rest] = done ? split(out('comment.md'), 120) : [out('comment.md'), ''];
+  const [verdict, ...comparison] = check('check.md').split(/\n\s*\n/);
+  const [findings, more] = split(check('findings.md'), 150);
   const attention = [out('attention.md'), proof('attention.md')].filter(Boolean).join('\n');
   console.log(join2([
     summary, longer(rest),
     NO_PROOF || proof('proof.md'),
     attention ? `**${done ? 'Check before merging' : 'Also good to know'}**\n\n${attention}` : done && '**Check before merging:** nothing special.',
+    done && (verdict ? `**Compared with your issue:** ${verdict}` : '**The final check did not finish.** Compare the change with your issue yourself.'),
+    done && findings && `**Worth fixing, in that agent's opinion**\n\n${findings}\n\nTo have something fixed, comment \`/fix\` on the pull request, followed by what to change.`,
+    done && fold('More to fix', more),
+    done && compared('The comparison with your issue', comparison.join('\n\n')),
     fold('The rest of the summary', rest),
     fold('Result of each criterion', proof('table.md', 20000)),
     fold('Commands, reviews and cost', join2([out('details.md'), cost])),

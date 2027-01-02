@@ -19,6 +19,9 @@ case "$1 $2" in
       *collaborators/stranger/*) echo '{"permission":"read"}' ;;
       *collaborators*) echo "{\"permission\":\"$FAKE_PERMISSION\"}" ;;
       *matching-refs*) cat "$FAKE/refs.json" ;;
+      *issues/9/comments*) cat "$FAKE/pr-comments.json" ;;
+      *pulls/*) echo "{\"head\":{\"ref\":\"${FAKE_HEAD:-factory/issue-7}\",\"repo\":{\"full_name\":\"${FAKE_HEAD_REPO:-o/r}\"}}}" ;;
+      *"issues/7 "*) echo '{"title":"The issue","body":"Asked for <!-- hidden -->"}' ;;
       *comments*) cat "$FAKE/comments.json" ;;
       *contents*"ref=${FAKE_CHANGED:-none}"*) echo '{"sha":"changed"}' ;;
       *contents*) echo '{"sha":"same"}' ;;

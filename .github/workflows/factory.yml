@@ -1,4 +1,5 @@
 # Turns a GitHub issue into a plan and, once a person approves the plan, into a pull request.
+# A comment on that pull request can ask for a fix.
 # Another repository calls this workflow; see "Run it from GitHub" in the README.
 name: Factory
 
@@ -31,6 +32,14 @@ on:
         description: The same for a build, including writing and reviewing its tests.
         type: string
         default: "5"
+      fix-minutes:
+        description: At most 150, as for a build.
+        type: number
+        default: 60
+      fix-budget-usd:
+        description: The same for a fix of a pull request.
+        type: string
+        default: "3"
     secrets:
       claude-code-oauth-token:
         required: false
@@ -48,8 +57,11 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: write
     outputs:
       mode: ${{ steps.route.outputs.mode }}
+      issue: ${{ steps.route.outputs.issue }}
+      thread: ${{ steps.route.outputs.thread }}
       branch: ${{ steps.route.outputs.branch }}
       start: ${{ steps.route.outputs.start }}
     steps:
@@ -69,7 +81,9 @@ jobs:
     permissions:
       contents: read
       issues: read
+      pull-requests: read
     outputs:
+      ready: ${{ steps.agent.outputs.ready }}
       checks: ${{ steps.agent.outputs.checks }}
     steps:
       - uses: actions/checkout@v7
@@ -80,20 +94,21 @@ jobs:
 
       # Written by the calling repository: installs what its build and tests need.
       - name: Set up the project
-        if: needs.route.outputs.mode == 'build'
+        if: needs.route.outputs.mode != 'plan'
         uses: ./.github/actions/factory-setup
 
       - id: agent
         uses: Facusa7/software-factory/actions/run-agent@main
         with:
           mode: ${{ needs.route.outputs.mode }}
+          issue: ${{ needs.route.outputs.issue }}
           branch: ${{ needs.route.outputs.branch }}
           start: ${{ needs.route.outputs.start }}
-          minutes: ${{ needs.route.outputs.mode == 'build' && inputs.build-minutes || inputs.plan-minutes }}
+          minutes: ${{ needs.route.outputs.mode == 'plan' && inputs.plan-minutes || needs.route.outputs.mode == 'fix' && inputs.fix-minutes || inputs.build-minutes }}
           claude-version: ${{ inputs.claude-version }}
           model: ${{ inputs.model }}
-          # Written out for both modes, so that an empty build limit does not fall back to the plan's.
-          max-budget-usd: ${{ needs.route.outputs.mode == 'build' && inputs.build-budget-usd || needs.route.outputs.mode == 'plan' && inputs.plan-budget-usd || '' }}
+          # Written out for each mode, so that an empty limit does not fall back to another one.
+          max-budget-usd: ${{ needs.route.outputs.mode == 'build' && inputs.build-budget-usd || needs.route.outputs.mode == 'plan' && inputs.plan-budget-usd || needs.route.outputs.mode == 'fix' && inputs.fix-budget-usd || '' }}
           github-token: ${{ github.token }}
           claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
           anthropic-api-key: ${{ secrets.anthropic-api-key }}
@@ -104,9 +119,11 @@ jobs:
     needs: [route, agent]
     if: needs.agent.outputs.checks != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
+    outputs:
+      verdict: ${{ steps.verify.outputs.verdict }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -117,15 +134,49 @@ jobs:
       - name: Set up the project
         uses: ./.github/actions/factory-setup
 
-      - uses: Facusa7/software-factory/actions/verify@main
+      - id: verify
+        uses: Facusa7/software-factory/actions/verify@main
         with:
+          issue: ${{ needs.route.outputs.issue }}
           start: ${{ needs.route.outputs.start }}
           checks: ${{ needs.agent.outputs.checks }}
+
+  # An agent that saw none of the work compares the result with the issue. It gives an opinion, so it
+  # does not decide whether there is a pull request.
+  check:
+    name: Compare with the issue
+    needs: [route, agent, verify]
+    if: >-
+      !cancelled() && needs.agent.outputs.ready == 'true' &&
+      (needs.agent.outputs.checks == '' || needs.verify.outputs.verdict == 'proven')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.route.outputs.start }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: Facusa7/software-factory/actions/check-build@main
+        with:
+          issue: ${{ needs.route.outputs.issue }}
+          start: ${{ needs.route.outputs.start }}
+          claude-version: ${{ inputs.claude-version }}
+          model: ${{ inputs.model }}
+          max-budget-usd: ${{ needs.route.outputs.mode == 'build' && inputs.build-budget-usd || needs.route.outputs.mode == 'fix' && inputs.fix-budget-usd || '' }}
+          github-token: ${{ github.token }}
+          claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
+          anthropic-api-key: ${{ secrets.anthropic-api-key }}
 
   # Checks what the agents produced and puts it on GitHub. It never runs their code.
   publish:
     name: Publish the result
-    needs: [route, agent, verify]
+    needs: [route, agent, verify, check]
     if: always() && needs.route.outputs.mode != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -142,6 +193,8 @@ jobs:
       - uses: Facusa7/software-factory/actions/publish@main
         with:
           mode: ${{ needs.route.outputs.mode }}
+          issue: ${{ needs.route.outputs.issue }}
+          thread: ${{ needs.route.outputs.thread }}
           branch: ${{ needs.route.outputs.branch }}
           start: ${{ needs.route.outputs.start }}
           ci-workflow: ${{ inputs.ci-workflow }}

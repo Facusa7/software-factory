@@ -48,6 +48,19 @@ run "$base" before
 find "$FACTORY_SCREENSHOTS" -type f -delete
 run "$tip" after
 
+# Everything else the project tests, so that a pull request does not open with something broken. A
+# branch from before the project had this script uses the one from the default branch.
+suite=
+if git show "$START:.github/factory/run-all.sh" >"$work/run-all.sh" 2>/dev/null ||
+  git show "origin/$DEFAULT_BRANCH:.github/factory/run-all.sh" >"$work/run-all.sh" 2>/dev/null; then
+  git checkout --quiet --force --detach "$tip"
+  git clean --quiet --force -d
+  suite=passed
+  env -u FACTORY_SCREENSHOTS timeout 30m bash "$work/run-all.sh" >"$PROOF/full.log" 2>&1 || suite=failed
+  git reset --quiet --hard
+fi
+
 helpers=$(git diff --name-only --diff-filter=MDR "$base" "$tip" -- ':(glob)**/test/**' ':(glob)**/tests/**' | grep -vxFf <(printf '%s\n' "${files[@]}") || true)
-node "$here/proof.mjs" "$work" "$PROOF" "$(find "$FACTORY_SCREENSHOTS" -type f | wc -l)" "$helpers"
+node "$here/proof.mjs" "$work" "$PROOF" "$(find "$FACTORY_SCREENSHOTS" -type f | wc -l)" "$helpers" "$suite"
 cat "$PROOF/proof.md" "$PROOF/table.md"
+echo "verdict=$(cat "$PROOF/verdict")" >>"${GITHUB_OUTPUT:-/dev/null}"

@@ -3,10 +3,10 @@
 # Writes nothing, so that the later jobs are skipped, when the request is refused.
 set -euo pipefail
 
-say() { gh issue comment "$ISSUE" --repo "$REPO" --body "$1" >/dev/null; }
+# A comment on a pull request has the number of the pull request. The work belongs to an issue.
+thread=$ISSUE
+say() { gh issue comment "$thread" --repo "$REPO" --body "$1" >/dev/null; }
 refuse() { say "$1"; echo "Refused: $1"; exit 0; }
-
-branch="factory/issue-$ISSUE"
 
 # A label starts a plan. A comment starts whatever its first word says.
 mode=plan
@@ -16,8 +16,13 @@ if [ -n "$COMMENT_BODY" ]; then
   case "$command" in
     /plan | /revise) mode=plan ;;
     /approve) mode=build ;;
+    /fix) mode=fix ;;
     *) echo "Not a factory command."; exit 0 ;;
   esac
+fi
+if [ "$IS_PR" = true ] && [ "$mode" != fix ]; then
+  echo "Only /fix works on a pull request."
+  exit 0
 fi
 
 permission=$(gh api "repos/$REPO/collaborators/$PERSON/permission" --jq .permission)
@@ -25,6 +30,17 @@ case "$permission" in
   admin | write) ;;
   *) echo "$PERSON has no write access."; exit 0 ;;
 esac
+
+if [ "$mode" = fix ]; then
+  [ "$IS_PR" = true ] || refuse "\`/fix\` works on the factory's pull request. To change the plan, comment \`/revise\` followed by what to change."
+  IFS=$'\t' read -r branch head_repo < <(gh api "repos/$REPO/pulls/$thread" --jq '[.head.ref, .head.repo.full_name] | @tsv')
+  if [ "$head_repo" != "$REPO" ] || ! [[ "$branch" =~ ^factory/issue-([0-9]+)$ ]]; then
+    refuse "The factory did not make this pull request, so \`/fix\` does not work here."
+  fi
+  ISSUE=${BASH_REMATCH[1]}
+  [ -n "$rest" ] || refuse "Say what to fix, for example \`/fix Remove the unused setting\`."
+fi
+branch="factory/issue-$ISSUE"
 
 if [ "$mode" = build ] && [ -n "$rest" ]; then
   refuse "\`/approve\` takes no extra text, so nothing was started. To change the plan, comment \`/revise\` followed by what to change. To build it as it is, comment \`/approve\` on its own."
@@ -58,16 +74,21 @@ if [ "$mode" = build ]; then
   done
 fi
 
+if [ "$mode" = fix ] && [ -z "$start" ]; then refuse "The branch \`$branch\` is gone, so there is nothing to fix."; fi
 [ -n "$start" ] || start=$(tip "$DEFAULT_BRANCH")
 
 if [ "$mode" = plan ]; then
   say "Writing a plan. [Follow the run]($RUN_URL)."
+elif [ "$mode" = fix ]; then
+  say "Working on the fix. [Follow the run]($RUN_URL)."
 else
   say "Building the approved plan (\`${start:0:7}\`). [Follow the run]($RUN_URL)."
 fi
 
 {
   echo "mode=$mode"
+  echo "issue=$ISSUE"
+  echo "thread=$thread"
   echo "branch=$branch"
   echo "start=$start"
 } >>"$GITHUB_OUTPUT"

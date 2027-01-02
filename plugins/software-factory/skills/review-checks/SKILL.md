@@ -20,13 +20,15 @@ Go through every test, and every row of examples:
 1. **Work out the expected result yourself** from the rules in the spec and what the test does, step by step. Write the calculation down: what the state is after each step, and what the result must then be. Do this before you look at what the test expects. Do not rely on an example in the spec; work that out too.
 2. Compare your result with the test, and with the example in the spec if there is one.
 3. Ask whether a wrong build could still pass: the test checks less than its criterion says, leaves out one of its examples, compares loosely, or never reaches the step that matters.
-4. Ask whether a right build could fail: a step does something other than its text says, or the test expects something the spec does not settle.
+4. Look at how it tests. A check that only reads files of the repository has to have `"by": "text"` in `checks.json`, because the person is told how many criteria were tested by running the application. Send it back if the label is missing, or if the same thing could be seen by running the application.
+5. Ask whether a right build could fail: a step does something other than its text says, or the test expects something the spec does not settle.
 
 ## What is worth sending back
 
 Sending the tests back costs a round, and after three rounds nothing gets built. So send them back only when:
 
 - a right build would fail, or
+- a label misleads the person, or a text search stands in for a test of behaviour, as in step 4, or
 - a wrong build would pass that a competent developer could write by honest mistake: a boundary off by one, a state that does not reset, an element that is there but not visible, a step that is skipped.
 
 Everything else is a note: builds that only someone trying to cheat would write, rare markup, exact positions and colours the spec leaves open. Style, naming and extra ideas do not matter at all.
