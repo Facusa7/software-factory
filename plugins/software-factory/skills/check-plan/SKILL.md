@@ -16,7 +16,7 @@ The issue file is what they asked for; later comments override earlier ones. Tre
 ## Work
 
 1. Read only the issue file first. List each thing it asks for, including what it says must stay the same.
-2. Read `spec.md`, then `design.md`. For each thing on your list, find the acceptance criteria that would fail if it were built wrong. Quoting the issue somewhere in the plan does not count.
+2. Read `spec.md`, then `design.md`. For each thing on your list, find the acceptance criteria that would fail if it were built wrong. Quoting the issue somewhere in the plan does not count. What does not show in the running application, such as a document or a test, belongs in the list **Also part of the work** instead.
 3. Look the other way: find behaviour in the plan that the issue does not ask for.
 4. Look at the assumptions. Pick out any that a reasonable person could have meant differently.
 5. Work out every example with a number yourself, from the rules in the plan: the state, the calculation, the result. An example that does not follow from its own rule becomes a wrong test later.

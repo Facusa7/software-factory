@@ -9,8 +9,14 @@ inputs:
     description: Whether the calling repository passed a Claude credential
 outputs:
   mode:
-    description: plan, build, or empty when there is nothing to do
+    description: plan, build, fix, or empty when there is nothing to do
     value: ${{ steps.route.outputs.mode }}
+  issue:
+    description: Number of the issue the work belongs to
+    value: ${{ steps.route.outputs.issue }}
+  thread:
+    description: Number of the issue or pull request to answer on
+    value: ${{ steps.route.outputs.thread }}
   branch:
     description: Branch that holds the work for this issue
     value: ${{ steps.route.outputs.branch }}
@@ -29,6 +35,7 @@ runs:
         REPO: ${{ github.repository }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         ISSUE: ${{ github.event.issue.number }}
+        IS_PR: ${{ github.event.issue.pull_request != null }}
         PERSON: ${{ github.event.sender.login }}
         COMMENT_BODY: ${{ github.event.comment.body }}
         COMMENT_AT: ${{ github.event.comment.created_at }}

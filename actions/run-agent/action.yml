@@ -1,7 +1,8 @@
 name: Run the factory agents
 description: Runs a factory skill with Claude Code and uploads the commits and report it leaves.
 inputs:
-  mode: { required: true, description: plan or build }
+  mode: { required: true, description: plan, build or fix }
+  issue: { required: true, description: Number of the issue }
   branch: { required: true, description: Branch name to work on }
   start: { required: true, description: Commit that is checked out }
   minutes: { required: true, description: Time limit for Claude }
@@ -15,18 +16,23 @@ outputs:
   checks:
     description: Commit with the checks for a finished build, or empty
     value: ${{ steps.run.outputs.checks }}
+  ready:
+    description: true for a build or fix that the agents finished
+    value: ${{ steps.run.outputs.ready }}
 runs:
   using: composite
   steps:
     # A build works from the approved plan alone.
-    - name: Fetch the issue
-      if: inputs.mode == 'plan'
+    - name: Fetch what was asked
+      if: inputs.mode != 'build'
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/fetch-issue.sh"
       env:
         GH_TOKEN: ${{ inputs.github-token }}
         REPO: ${{ github.repository }}
-        ISSUE: ${{ github.event.issue.number }}
+        ISSUE: ${{ inputs.issue }}
+        MODE: ${{ inputs.mode }}
+        COMMENT_BODY: ${{ github.event.comment.body }}
         OUT: ${{ runner.temp }}/factory
 
     - name: Install Claude Code
@@ -46,7 +52,7 @@ runs:
         MINUTES: ${{ inputs.minutes }}
         MODEL: ${{ inputs.model }}
         MAX_BUDGET_USD: ${{ inputs.max-budget-usd }}
-        ISSUE: ${{ github.event.issue.number }}
+        ISSUE: ${{ inputs.issue }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         OUT: ${{ runner.temp }}/factory
         CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude

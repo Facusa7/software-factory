@@ -1,0 +1,71 @@
+name: Compare a factory result with its issue
+description: Has an agent that saw none of the work read the change and compare it with the issue.
+inputs:
+  issue: { required: true, description: Number of the issue }
+  start: { required: true, description: Commit that is checked out }
+  claude-version: { required: true, description: Claude Code version }
+  model: { required: false, description: Model name, default: "" }
+  max-budget-usd: { required: false, description: Estimated cost limit that the build shares, default: "" }
+  github-token: { required: true, description: Read-only token used to fetch the issue }
+  claude-code-oauth-token: { required: false, description: Claude subscription token, default: "" }
+  anthropic-api-key: { required: false, description: Claude API key, default: "" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: factory-result
+        path: ${{ runner.temp }}/factory
+
+    # Missing in a project that cannot run checks.
+    - uses: actions/download-artifact@v8
+      continue-on-error: true
+      with:
+        name: factory-proof
+        path: ${{ runner.temp }}/proof
+
+    - name: Fetch the issue
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../run-agent/fetch-issue.sh"
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        ISSUE: ${{ inputs.issue }}
+        MODE: check
+        OUT: ${{ runner.temp }}/check
+
+    - name: Install Claude Code
+      shell: bash
+      run: npm install --prefix "$RUNNER_TEMP/claude-code" --no-audit --no-fund "@anthropic-ai/claude-code@$VERSION"
+      env:
+        VERSION: ${{ inputs.claude-version }}
+
+    - name: Run Claude
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/check-build.sh"
+      env:
+        START: ${{ inputs.start }}
+        MODEL: ${{ inputs.model }}
+        MAX_BUDGET_USD: ${{ inputs.max-budget-usd }}
+        ISSUE: ${{ inputs.issue }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        RESULT: ${{ runner.temp }}/factory
+        PROOF: ${{ runner.temp }}/proof
+        OUT: ${{ runner.temp }}/check
+        CLAUDE: ${{ runner.temp }}/claude-code/node_modules/.bin/claude
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: factory-check
+        overwrite: true
+        if-no-files-found: ignore
+        path: |
+          ${{ runner.temp }}/check/check.md
+          ${{ runner.temp }}/check/findings.md
+          ${{ runner.temp }}/check/cost
+          ${{ runner.temp }}/check/transcript.jsonl
+          ${{ runner.temp }}/check/errors.log
+        retention-days: 14
