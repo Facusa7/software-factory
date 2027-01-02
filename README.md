@@ -133,7 +133,7 @@ jobs:
 
 This runs whatever is on `main` here, with your secret and write access to your repository. To decide for yourself when it changes, use a fork, and replace `Facusa7/software-factory` with its name in your workflow and in the fork's own `factory.yml`.
 
-The time limits, model, Claude Code version and cost limit are inputs of the workflow.
+The time limits, model, Claude Code version and spending limits are inputs of the workflow. A plan stops at an estimated $3 and a build at $5, counting all its Claude sessions together (`plan-budget-usd`, `build-budget-usd`). It can go slightly over, because the reply that reaches the limit still finishes. With a subscription the amount is an estimate of use, not a bill.
 
 ### What protects the repository
 

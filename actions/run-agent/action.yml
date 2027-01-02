@@ -7,7 +7,7 @@ inputs:
   minutes: { required: true, description: Time limit for Claude }
   claude-version: { required: true, description: Claude Code version }
   model: { required: false, description: Model name, default: "" }
-  max-budget-usd: { required: false, description: Estimated cost limit, default: "" }
+  max-budget-usd: { required: false, description: Estimated cost limit for all sessions together, default: "" }
   github-token: { required: true, description: Read-only token used to fetch the issue }
   claude-code-oauth-token: { required: false, description: Claude subscription token, default: "" }
   anthropic-api-key: { required: false, description: Claude API key, default: "" }

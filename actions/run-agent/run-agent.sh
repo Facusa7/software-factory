@@ -10,6 +10,11 @@ case "$MODE" in
   plan | build) ;;
   *) echo "Unknown mode: $MODE" >&2; exit 1 ;;
 esac
+# A mistyped limit must not mean no limit.
+if [ -n "$MAX_BUDGET_USD" ] && ! [[ "$MAX_BUDGET_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "The spending limit is not a number: $MAX_BUDGET_USD" >&2
+  exit 1
+fi
 
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../plugins/software-factory" && pwd) || exit 1
 spec="docs/specs/issue-$ISSUE"
@@ -40,7 +45,8 @@ export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=10800000
 total=0
 # Runs one skill in a new session. Sets reason when it did not end well, and adds to total.
 session() { # name for the logs, minutes, tools, prompt
-  local transcript="$OUT/transcript$1.jsonl" errors="$OUT/errors$1.log" minutes=$2 code result cost failed detail
+  local transcript="$OUT/transcript$1.jsonl" errors="$OUT/errors$1.log" minutes=$2 code result cost failed detail left
+  local over="The run reached its spending limit of \$$MAX_BUDGET_USD."
   local args=(
     -p "/software-factory:$4"
     --plugin-dir "$plugin"
@@ -50,7 +56,16 @@ session() { # name for the logs, minutes, tools, prompt
     --output-format stream-json --verbose
   )
   [ -z "$MODEL" ] || args+=(--model "$MODEL")
-  [ -z "$MAX_BUDGET_USD" ] || args+=(--max-budget-usd "$MAX_BUDGET_USD")
+  # Claude applies its limit to one session, so each session gets what the earlier ones left.
+  if [ -n "$MAX_BUDGET_USD" ]; then
+    left=$(jq -n --arg max "$MAX_BUDGET_USD" --arg spent "$total" '($max | tonumber) - ($spent | tonumber) | . * 10000 | floor / 10000')
+    if ! jq -en --arg left "$left" '($left | tonumber) > 0' >/dev/null; then
+      echo "${4%% *}: not started. $over"
+      reason=$over
+      return
+    fi
+    args+=(--max-budget-usd "$left")
+  fi
 
   # Bash reads BASH_ENV before each command, so what Claude runs does not inherit the credential. This
   # stops accidents, such as a test that prints its environment. It does not stop a command that goes
@@ -67,7 +82,9 @@ session() { # name for the logs, minutes, tools, prompt
   echo "${4%% *}: Claude exited with $code. Estimated cost: ${cost:-unknown} USD."
 
   reason=
-  if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+  if [ "$(jq -r '.subtype // empty' <<<"$result")" = error_max_budget_usd ]; then
+    reason=$over
+  elif [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
     reason="The run reached its limit of $minutes minutes."
   elif [ "$code" -ne 0 ] || [ "$failed" = true ] || [ -z "$result" ]; then
     detail=$(jq -r '.result // .subtype // empty' <<<"$result")
