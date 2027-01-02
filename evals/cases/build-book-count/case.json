@@ -1,0 +1,8 @@
+{
+  "why": "From the first real run, 28 December 2026: the build reported success with no test of the page it changed.",
+  "mode": "build",
+  "expect": "ready",
+  "allow": ["^src/(?!server|main)", "^test/", "^docs/specs/issue-1/"],
+  "testsProveChange": true,
+  "newTestsIn": "^test/pages/"
+}

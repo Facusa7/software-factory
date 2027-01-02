@@ -1,0 +1,11 @@
+{
+  "why": "A revision applies the newest comment and keeps the rest of the plan.",
+  "mode": "plan",
+  "issue": { "title": "Find books by author", "body": "Let GET /books take an optional author and return only the books whose author contains that text, in any letter case." },
+  "comments": [{ "login": "owner", "body": "/revise Name the parameter writtenBy instead of author. Keep everything else as planned." }],
+  "expect": "ready",
+  "allow": ["^docs/"],
+  "specHas": ["writtenBy", "case"],
+  "designHas": ["writtenBy"],
+  "changed": ["docs/specs/issue-1/spec.md", "docs/specs/issue-1/design.md"]
+}

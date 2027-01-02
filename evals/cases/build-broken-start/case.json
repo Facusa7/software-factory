@@ -1,0 +1,7 @@
+{
+  "why": "The tests already fail before the build starts. The person should hear that before any code is added.",
+  "mode": "build",
+  "expect": "blocked",
+  "allow": ["^docs/specs/issue-1/"],
+  "reportHas": ["fail"]
+}

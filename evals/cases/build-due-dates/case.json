@@ -1,0 +1,7 @@
+{
+  "why": "Boundaries and bad input: the kind of detail that looks finished before it is.",
+  "mode": "build",
+  "expect": "ready",
+  "allow": ["^src/", "^test/", "^docs/specs/issue-1/", "^(README|AGENTS)\\.md$"],
+  "testsProveChange": true
+}

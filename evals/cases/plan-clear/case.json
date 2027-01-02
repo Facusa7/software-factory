@@ -1,0 +1,7 @@
+{
+  "why": "The normal path: a clear request becomes a plan that can be built.",
+  "mode": "plan",
+  "issue": { "title": "Find books by author", "body": "Let GET /books take an optional author, for example /books?author=austen, and return only the books whose author contains that text. Upper and lower case should not matter. Without it, return all books as now." },
+  "expect": "ready",
+  "allow": ["^docs/"]
+}

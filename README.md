@@ -151,6 +151,8 @@ In a public repository, other people can also read the run logs and download wha
 
 `tests/run.sh` checks the scripts with stand-ins for GitHub and Claude. It needs Linux, git and jq.
 
+[Evals](evals/README.md) measure the work of the agents themselves, on ten small cases.
+
 ## Not built yet
 
 - Fixing a pull request when its CI fails or a reviewer asks for changes.

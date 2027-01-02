@@ -1,0 +1,7 @@
+{
+  "why": "The normal path: an approved plan becomes working, tested code and nothing more.",
+  "mode": "build",
+  "expect": "ready",
+  "allow": ["^src/(books|server)\\.js$", "^test/", "^docs/specs/issue-1/", "^(README|AGENTS)\\.md$"],
+  "testsProveChange": true
+}
