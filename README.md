@@ -74,6 +74,18 @@ If a build cannot finish or is not proven, it says why and keeps its work on the
 
 Work on an issue always continues from its branch. To start over from the current default branch, for example after merging, delete `factory/issue-<number>` first.
 
+### Which skills run, and when
+
+A script starts a new Claude session for each skill, always in this order, so the agents doing the work cannot skip a check.
+
+| You do | Skills the script calls, in order |
+|---|---|
+| Add the label `factory`, or comment `/plan` or `/revise` | `plan-issue`, then `check-plan` |
+| Comment `/approve` | `write-checks`, `review-checks`, `build-plan`, then `check-build` |
+| Comment `/fix` on the pull request | `fix-build`, then `check-build` |
+
+`write-checks` and `review-checks` repeat up to three times if the review finds problems. They are skipped when the plan already has good tests, and run during a `/fix` only if the tests have to change. `check-build` runs only for a result that is proven, or in a project that cannot run checks.
+
 ### How a result is proven
 
 - **The plan against your issue.** An agent that did not write the plan compares the two, and lists what is missing, added or untrue. You decide, because only you know what you meant.
