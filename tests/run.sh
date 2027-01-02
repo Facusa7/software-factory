@@ -127,6 +127,20 @@ check "no PR" [ ! -e "$FAKE/pr.sent" ]
 begin "time limit"; MODE=build
 FAKE_WORK="echo half >extra.txt; sleep 5" MINUTES=0.02 agent; publish
 check reason has "$FAKE/comments.sent" "limit of"; check saved is "$(git -C "$work/remote.git" show factory/issue-7:extra.txt)" half
+# A budget of 4 with sessions of 1.50 each. STOPPED is how Claude reports that it reached its limit.
+STOPPED='echo "{\"type\":\"result\",\"subtype\":\"error_max_budget_usd\",\"is_error\":false,\"total_cost_usd\":4.1}"'
+budget() { grep -A1 -xF -- --max-budget-usd "$FAKE/claude.args$1" | tail -n 1; }
+begin "no spending limit"; FAKE_WORK="$PLAN $OK" agent; check "no option" lacks "$FAKE/claude.args" --max-budget-usd
+begin "plan check gets what the plan left"; export MAX_BUDGET_USD=4; FAKE_CHECK=$OK FAKE_WORK="$PLAN $OK" agent
+check plan is "$(budget "")" 4; check "the rest" is "$(budget .check)" 2.5
+begin "plan reaches the spending limit"; export MAX_BUDGET_USD=4; FAKE_WORK="$PLAN $STOPPED" agent; publish
+check told has "$FAKE/comments.sent" 'spending limit of $4.'; check "no marker" lacks "$FAKE/comments.sent" "<!-- factory:plan "; check cost has "$FAKE/comments.sent" '$4.10'; check "not checked" [ ! -e "$FAKE/claude.args.check" ]
+begin "nothing left for the plan check"; export MAX_BUDGET_USD=1.5; FAKE_CHECK=$OK FAKE_WORK="$PLAN $OK" agent; publish
+check "not started" [ ! -e "$FAKE/claude.args.check" ]; check "plan still shown" has "$FAKE/comments.sent" "The plan"; check told has "$FAKE/comments.sent" "check did not finish"
+begin "build reaches the spending limit"; export MAX_BUDGET_USD=4 MODE=build; FAKE_WORK="echo half >extra.txt; $STOPPED" agent; publish
+check told has "$FAKE/comments.sent" 'spending limit of $4.'; check saved is "$(git -C "$work/remote.git" show factory/issue-7:extra.txt)" half; check "no PR" [ ! -e "$FAKE/pr.sent" ]
+begin "mistyped spending limit"; export MAX_BUDGET_USD='$5'; FAKE_WORK="$PLAN $OK" agent; publish
+check "not started" [ ! -e "$FAKE/claude.args" ]; check told has "$FAKE/comments.sent" "broke before"
 begin "agents said nothing"; publish; check told has "$FAKE/comments.sent" "broke before"
 begin "ready but nothing changed"; MODE=build; FAKE_WORK="echo ready >\$OUT/status; $OK" agent; publish
 check told has "$FAKE/comments.sent" "changed nothing"; check "no PR" [ ! -e "$FAKE/pr.sent" ]
@@ -222,6 +236,10 @@ begin "tests stay wrong"; project; FAKE_CHECKS="echo x >>\$FAKE/written; $CHECKS
 no_pr; check "three attempts" is "$(wc -l <"$FAKE/written" | tr -d ' ')" 3; check told has "$FAKE/comments.sent" "should be 4001"; check "not built" [ ! -e "$FAKE/built" ]; check "nothing pushed" is "$(remote_tip factory/issue-7)" "$START"
 begin "the plan itself is wrong"; project; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW="echo blocked >\$OUT/status; echo 'AC-1 says 2 but 3999 + 2 is 4001' >\$OUT/comment.md; $OK" FAKE_WORK="touch \$FAKE/built; $BUILD $OK" whole
 no_pr; check told has "$FAKE/comments.sent" "3999 + 2 is 4001"; check "not built" [ ! -e "$FAKE/built" ]
+begin "all sessions of a build share one spending limit"; project; export MAX_BUDGET_USD=6; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW="echo ready >\$OUT/status; $OK" FAKE_WORK="$BUILD $OK" whole
+check tests is "$(budget .checks)" 6; check review is "$(budget .review)" 4.5; check build is "$(budget "")" 3; check PR has "$FAKE/pr.sent" '$4.50'
+begin "tests use up the spending limit"; project; export MAX_BUDGET_USD=4; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW=$FIX FAKE_WORK="touch \$FAKE/built; $BUILD $OK" whole
+no_pr; check told has "$FAKE/comments.sent" 'spending limit of $4.'; check "not built" [ ! -e "$FAKE/built" ]; check "nothing pushed" is "$(remote_tip factory/issue-7)" "$START"
 begin "reviewer fails"; project; FAKE_CHECKS=$CHECKS_OK FAKE_REVIEW="exit 1" FAKE_WORK="touch \$FAKE/built; $BUILD $OK" whole
 no_pr; check told has "$FAKE/comments.sent" "could not be reviewed"; check "not built" [ ! -e "$FAKE/built" ]
 begin "a range is not a criterion"; project; printf -- '- **AC-1** a\n- **AC-2** b\n- **AC-3** c\n' >docs/specs/issue-7/spec.md; git commit -qam x; git push -q origin HEAD:main HEAD:factory/issue-7; START=$(git rev-parse HEAD)

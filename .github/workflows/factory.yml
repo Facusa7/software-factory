@@ -23,10 +23,14 @@ on:
         description: At most 150, because the job around it stops at 330 and also sets up, and writes and tries the checks.
         type: number
         default: 120
-      max-budget-usd:
-        description: Stops a run at this estimated cost. Empty means no limit.
+      plan-budget-usd:
+        description: Estimated cost at which a plan stops, for all its Claude sessions together. Empty means no limit.
         type: string
-        default: ""
+        default: "3"
+      build-budget-usd:
+        description: The same for a build, including writing and reviewing its tests.
+        type: string
+        default: "5"
     secrets:
       claude-code-oauth-token:
         required: false
@@ -88,7 +92,8 @@ jobs:
           minutes: ${{ needs.route.outputs.mode == 'build' && inputs.build-minutes || inputs.plan-minutes }}
           claude-version: ${{ inputs.claude-version }}
           model: ${{ inputs.model }}
-          max-budget-usd: ${{ inputs.max-budget-usd }}
+          # Written out for both modes, so that an empty build limit does not fall back to the plan's.
+          max-budget-usd: ${{ needs.route.outputs.mode == 'build' && inputs.build-budget-usd || needs.route.outputs.mode == 'plan' && inputs.plan-budget-usd || '' }}
           github-token: ${{ github.token }}
           claude-code-oauth-token: ${{ secrets.claude-code-oauth-token }}
           anthropic-api-key: ${{ secrets.anthropic-api-key }}
